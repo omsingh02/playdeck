@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { RotateCcw, Home } from "lucide-react";
@@ -12,14 +12,28 @@ const WINNING_COMBINATIONS = [
   [0, 4, 8], [2, 4, 6], // Diagonals
 ];
 
-interface TicTacToeProps {
-  onBack: () => void;
+interface GameMessage {
+  type: "move" | "reset" | "start";
+  index?: number;
+  player?: Player;
 }
 
-export function TicTacToe({ onBack }: TicTacToeProps) {
+interface TicTacToeProps {
+  onBack: () => void;
+  isOnline?: boolean;
+  isHost?: boolean;
+  sendData?: <T>(data: T) => void;
+  lastMessage?: unknown;
+}
+
+export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, lastMessage }: TicTacToeProps) {
   const [board, setBoard] = useState<Board>(Array(9).fill(null));
   const [currentPlayer, setCurrentPlayer] = useState<"X" | "O">("X");
   const [winningLine, setWinningLine] = useState<number[] | null>(null);
+
+  // In online mode: Host is X, Guest is O
+  const mySymbol: "X" | "O" = isOnline ? (isHost ? "X" : "O") : currentPlayer;
+  const isMyTurn = !isOnline || currentPlayer === mySymbol;
 
   const checkWinner = useCallback((squares: Board): { winner: Player; line: number[] | null } => {
     for (const [a, b, c] of WINNING_COMBINATIONS) {
@@ -30,15 +44,46 @@ export function TicTacToe({ onBack }: TicTacToeProps) {
     return { winner: null, line: null };
   }, []);
 
-  const { winner, line } = checkWinner(board);
+  // Handle incoming messages
+  useEffect(() => {
+    if (!isOnline || !lastMessage) return;
+    
+    const msg = lastMessage as GameMessage;
+    
+    if (msg.type === "move" && msg.index !== undefined && msg.player) {
+      setBoard((prev) => {
+        const newBoard = [...prev];
+        newBoard[msg.index!] = msg.player!;
+        
+        const result = checkWinner(newBoard);
+        if (result.winner) {
+          setWinningLine(result.line);
+        }
+        
+        return newBoard;
+      });
+      setCurrentPlayer((prev) => (prev === "X" ? "O" : "X"));
+    } else if (msg.type === "reset") {
+      setBoard(Array(9).fill(null));
+      setCurrentPlayer("X");
+      setWinningLine(null);
+    }
+  }, [lastMessage, isOnline, checkWinner]);
+
+  const { winner } = checkWinner(board);
   const isDraw = !winner && board.every((cell) => cell !== null);
 
   const handleCellClick = (index: number) => {
-    if (board[index] || winner) return;
+    if (board[index] || winner || (isOnline && !isMyTurn)) return;
 
     const newBoard = [...board];
     newBoard[index] = currentPlayer;
     setBoard(newBoard);
+
+    // Send move to peer
+    if (isOnline && sendData) {
+      sendData({ type: "move", index, player: currentPlayer });
+    }
 
     const result = checkWinner(newBoard);
     if (result.winner) {
@@ -52,6 +97,10 @@ export function TicTacToe({ onBack }: TicTacToeProps) {
     setBoard(Array(9).fill(null));
     setCurrentPlayer("X");
     setWinningLine(null);
+    
+    if (isOnline && sendData) {
+      sendData({ type: "reset" });
+    }
   };
 
   return (
@@ -67,14 +116,25 @@ export function TicTacToe({ onBack }: TicTacToeProps) {
         </Button>
       </header>
 
+      {/* Online indicator */}
+      {isOnline && (
+        <div className="text-center">
+          <span className={cn(
+            "text-sm px-3 py-1 rounded-full",
+            isHost ? "bg-primary/20 text-primary" : "bg-accent/20 text-accent"
+          )}>
+            You are {mySymbol}
+          </span>
+        </div>
+      )}
+
       {/* Game Status */}
       <div className="text-center py-4">
         {winner ? (
           <p className="text-2xl font-display font-bold text-glow">
             <span className={winner === "X" ? "text-primary" : "text-accent"}>
-              Player {winner}
-            </span>{" "}
-            wins!
+              {isOnline ? (winner === mySymbol ? "You win!" : "You lose!") : `Player ${winner} wins!`}
+            </span>
           </p>
         ) : isDraw ? (
           <p className="text-2xl font-display font-bold text-muted-foreground">
@@ -82,12 +142,22 @@ export function TicTacToe({ onBack }: TicTacToeProps) {
           </p>
         ) : (
           <p className="text-lg text-muted-foreground">
-            <span className={cn(
-              "font-bold",
-              currentPlayer === "X" ? "text-primary" : "text-accent"
-            )}>
-              Player {currentPlayer}
-            </span>'s turn
+            {isOnline ? (
+              isMyTurn ? (
+                <span className="text-primary font-bold">Your turn</span>
+              ) : (
+                <span className="animate-pulse">Opponent's turn...</span>
+              )
+            ) : (
+              <>
+                <span className={cn(
+                  "font-bold",
+                  currentPlayer === "X" ? "text-primary" : "text-accent"
+                )}>
+                  Player {currentPlayer}
+                </span>'s turn
+              </>
+            )}
           </p>
         )}
       </div>
@@ -99,15 +169,16 @@ export function TicTacToe({ onBack }: TicTacToeProps) {
             <button
               key={index}
               onClick={() => handleCellClick(index)}
-              disabled={!!cell || !!winner}
+              disabled={!!cell || !!winner || (isOnline && !isMyTurn)}
               className={cn(
                 "aspect-square rounded-xl bg-card border-2 transition-all duration-200",
                 "flex items-center justify-center",
                 "text-5xl font-display font-bold",
-                !cell && !winner && "hover:bg-secondary hover:border-primary/50 active:scale-95",
+                !cell && !winner && isMyTurn && "hover:bg-secondary hover:border-primary/50 active:scale-95",
                 winningLine?.includes(index) && "animate-pulse-glow border-primary",
                 cell === "X" ? "text-primary" : "text-accent",
-                !cell && !winner ? "border-border" : "border-border"
+                !cell && !winner ? "border-border" : "border-border",
+                isOnline && !isMyTurn && !cell && "opacity-50"
               )}
             >
               {cell && (

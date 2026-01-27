@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { RotateCcw, Home } from "lucide-react";
@@ -9,11 +9,22 @@ type Board = Player[][];
 const ROWS = 6;
 const COLS = 7;
 
-interface ConnectFourProps {
-  onBack: () => void;
+interface GameMessage {
+  type: "move" | "reset" | "start";
+  col?: number;
+  row?: number;
+  player?: Player;
 }
 
-export function ConnectFour({ onBack }: ConnectFourProps) {
+interface ConnectFourProps {
+  onBack: () => void;
+  isOnline?: boolean;
+  isHost?: boolean;
+  sendData?: <T>(data: T) => void;
+  lastMessage?: unknown;
+}
+
+export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData, lastMessage }: ConnectFourProps) {
   const [board, setBoard] = useState<Board>(() => 
     Array(ROWS).fill(null).map(() => Array(COLS).fill(null))
   );
@@ -21,6 +32,10 @@ export function ConnectFour({ onBack }: ConnectFourProps) {
   const [winner, setWinner] = useState<Player>(null);
   const [winningCells, setWinningCells] = useState<[number, number][]>([]);
   const [hoverColumn, setHoverColumn] = useState<number | null>(null);
+
+  // In online mode: Host is Player 1, Guest is Player 2
+  const myPlayer: 1 | 2 = isOnline ? (isHost ? 1 : 2) : currentPlayer;
+  const isMyTurn = !isOnline || currentPlayer === myPlayer;
 
   const checkWinner = useCallback((board: Board, row: number, col: number, player: Player): [number, number][] | null => {
     const directions = [
@@ -33,7 +48,6 @@ export function ConnectFour({ onBack }: ConnectFourProps) {
     for (const [dr, dc] of directions) {
       const cells: [number, number][] = [[row, col]];
       
-      // Check positive direction
       for (let i = 1; i < 4; i++) {
         const r = row + dr * i;
         const c = col + dc * i;
@@ -42,7 +56,6 @@ export function ConnectFour({ onBack }: ConnectFourProps) {
         } else break;
       }
       
-      // Check negative direction
       for (let i = 1; i < 4; i++) {
         const r = row - dr * i;
         const c = col - dc * i;
@@ -57,6 +70,34 @@ export function ConnectFour({ onBack }: ConnectFourProps) {
     return null;
   }, []);
 
+  // Handle incoming messages
+  useEffect(() => {
+    if (!isOnline || !lastMessage) return;
+    
+    const msg = lastMessage as GameMessage;
+    
+    if (msg.type === "move" && msg.col !== undefined && msg.row !== undefined && msg.player) {
+      setBoard((prev) => {
+        const newBoard = prev.map((r) => [...r]);
+        newBoard[msg.row!][msg.col!] = msg.player!;
+        
+        const winCells = checkWinner(newBoard, msg.row!, msg.col!, msg.player!);
+        if (winCells) {
+          setWinner(msg.player!);
+          setWinningCells(winCells);
+        }
+        
+        return newBoard;
+      });
+      setCurrentPlayer((prev) => (prev === 1 ? 2 : 1));
+    } else if (msg.type === "reset") {
+      setBoard(Array(ROWS).fill(null).map(() => Array(COLS).fill(null)));
+      setCurrentPlayer(1);
+      setWinner(null);
+      setWinningCells([]);
+    }
+  }, [lastMessage, isOnline, checkWinner]);
+
   const getLowestEmptyRow = (col: number): number => {
     for (let row = ROWS - 1; row >= 0; row--) {
       if (board[row][col] === null) return row;
@@ -65,7 +106,7 @@ export function ConnectFour({ onBack }: ConnectFourProps) {
   };
 
   const handleColumnClick = (col: number) => {
-    if (winner) return;
+    if (winner || (isOnline && !isMyTurn)) return;
 
     const row = getLowestEmptyRow(col);
     if (row === -1) return;
@@ -73,6 +114,11 @@ export function ConnectFour({ onBack }: ConnectFourProps) {
     const newBoard = board.map((r) => [...r]);
     newBoard[row][col] = currentPlayer;
     setBoard(newBoard);
+
+    // Send move to peer
+    if (isOnline && sendData) {
+      sendData({ type: "move", col, row, player: currentPlayer });
+    }
 
     const winCells = checkWinner(newBoard, row, col, currentPlayer);
     if (winCells) {
@@ -90,6 +136,10 @@ export function ConnectFour({ onBack }: ConnectFourProps) {
     setCurrentPlayer(1);
     setWinner(null);
     setWinningCells([]);
+    
+    if (isOnline && sendData) {
+      sendData({ type: "reset" });
+    }
   };
 
   const isWinningCell = (row: number, col: number) => {
@@ -109,6 +159,18 @@ export function ConnectFour({ onBack }: ConnectFourProps) {
         </Button>
       </header>
 
+      {/* Online indicator */}
+      {isOnline && (
+        <div className="text-center">
+          <span className={cn(
+            "text-sm px-3 py-1 rounded-full",
+            isHost ? "bg-primary/20 text-primary" : "bg-accent/20 text-accent"
+          )}>
+            You are Player {myPlayer}
+          </span>
+        </div>
+      )}
+
       {/* Game Status */}
       <div className="text-center py-4">
         {winner ? (
@@ -116,9 +178,8 @@ export function ConnectFour({ onBack }: ConnectFourProps) {
             <span className={cn(
               winner === 1 ? "text-primary text-glow" : "text-accent text-glow-accent"
             )}>
-              Player {winner}
-            </span>{" "}
-            wins!
+              {isOnline ? (winner === myPlayer ? "You win!" : "You lose!") : `Player ${winner} wins!`}
+            </span>
           </p>
         ) : isDraw ? (
           <p className="text-2xl font-display font-bold text-muted-foreground">
@@ -126,12 +187,24 @@ export function ConnectFour({ onBack }: ConnectFourProps) {
           </p>
         ) : (
           <p className="text-lg text-muted-foreground">
-            <span className={cn(
-              "font-bold",
-              currentPlayer === 1 ? "text-primary" : "text-accent"
-            )}>
-              Player {currentPlayer}
-            </span>'s turn
+            {isOnline ? (
+              isMyTurn ? (
+                <span className={cn("font-bold", myPlayer === 1 ? "text-primary" : "text-accent")}>
+                  Your turn
+                </span>
+              ) : (
+                <span className="animate-pulse">Opponent's turn...</span>
+              )
+            ) : (
+              <>
+                <span className={cn(
+                  "font-bold",
+                  currentPlayer === 1 ? "text-primary" : "text-accent"
+                )}>
+                  Player {currentPlayer}
+                </span>'s turn
+              </>
+            )}
           </p>
         )}
       </div>
@@ -143,14 +216,17 @@ export function ConnectFour({ onBack }: ConnectFourProps) {
             {Array(COLS).fill(null).map((_, colIndex) => (
               <div
                 key={colIndex}
-                className="flex flex-col gap-1.5 cursor-pointer"
+                className={cn(
+                  "flex flex-col gap-1.5",
+                  (!winner && isMyTurn) ? "cursor-pointer" : "cursor-not-allowed"
+                )}
                 onClick={() => handleColumnClick(colIndex)}
                 onMouseEnter={() => setHoverColumn(colIndex)}
                 onMouseLeave={() => setHoverColumn(null)}
               >
                 {Array(ROWS).fill(null).map((_, rowIndex) => {
                   const cell = board[rowIndex][colIndex];
-                  const isPreview = !winner && hoverColumn === colIndex && 
+                  const isPreview = !winner && isMyTurn && hoverColumn === colIndex && 
                     getLowestEmptyRow(colIndex) === rowIndex;
                   
                   return (
