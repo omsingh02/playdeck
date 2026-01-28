@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { Copy, Check, Loader2, Wifi, WifiOff, Home } from "lucide-react";
 
-type ConnectionStatus = "disconnected" | "connecting" | "hosting" | "connected";
+type ConnectionStatus = "disconnected" | "connecting" | "hosting" | "connected" | "reconnecting";
 
 interface GameLobbyProps {
   gameName: string;
