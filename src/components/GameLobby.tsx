@@ -1,30 +1,42 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { Copy, Check, Loader2, Wifi, WifiOff, Home } from "lucide-react";
-import { usePeer } from "@/hooks/usePeer";
+
+type ConnectionStatus = "disconnected" | "connecting" | "hosting" | "connected";
 
 interface GameLobbyProps {
   gameName: string;
-  onGameStart: (isHost: boolean, sendData: <T>(data: T) => void, lastMessage: unknown) => void;
+  onGameStart: () => void;
   onBack: () => void;
   onLocalPlay: () => void;
+  // Peer props passed from parent
+  peerId: string | null;
+  status: ConnectionStatus;
+  isHost: boolean;
+  hostGame: () => void;
+  joinGame: (hostId: string) => void;
+  sendData: <T>(data: T) => void;
+  disconnect: () => void;
 }
 
-export function GameLobby({ gameName, onGameStart, onBack, onLocalPlay }: GameLobbyProps) {
+export function GameLobby({ 
+  gameName, 
+  onGameStart, 
+  onBack, 
+  onLocalPlay,
+  peerId,
+  status,
+  isHost,
+  hostGame,
+  joinGame,
+  sendData,
+  disconnect,
+}: GameLobbyProps) {
   const [joinCode, setJoinCode] = useState("");
   const [copied, setCopied] = useState(false);
   const [mode, setMode] = useState<"select" | "host" | "join">("select");
-
-  const { peerId, status, isHost, hostGame, joinGame, sendData, disconnect, lastMessage } = usePeer(
-    (data) => {
-      // Handle initial connection confirmation
-      if (data && typeof data === "object" && "type" in data && (data as { type: string }).type === "start") {
-        onGameStart(isHost, sendData, lastMessage);
-      }
-    }
-  );
 
   const handleHost = () => {
     setMode("host");
@@ -47,7 +59,7 @@ export function GameLobby({ gameName, onGameStart, onBack, onLocalPlay }: GameLo
 
   const startGame = () => {
     sendData({ type: "start" });
-    onGameStart(isHost, sendData, lastMessage);
+    onGameStart();
   };
 
   // Connected - ready to start
