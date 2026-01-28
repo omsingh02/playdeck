@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { GameCard } from "@/components/GameCard";
 import { GameLobby } from "@/components/GameLobby";
 import { TicTacToe } from "@/components/games/TicTacToe";
@@ -13,13 +13,9 @@ type GameMode = "select" | "lobby" | "local" | "online";
 const Index = () => {
   const [currentGame, setCurrentGame] = useState<GameType>("lobby");
   const [gameMode, setGameMode] = useState<GameMode>("select");
-  const [isHost, setIsHost] = useState(true);
-  const [sendDataFn, setSendDataFn] = useState<(<T>(data: T) => void) | null>(null);
-  const [lastMsg, setLastMsg] = useState<unknown>(null);
 
   const peer = usePeer((data) => {
-    setLastMsg(data);
-    // Handle game start message
+    // Handle game start message from guest perspective
     if (data && typeof data === "object" && "type" in data) {
       const msg = data as { type: string };
       if (msg.type === "start") {
@@ -27,13 +23,6 @@ const Index = () => {
       }
     }
   });
-
-  // Sync lastMessage from peer
-  useEffect(() => {
-    if (peer.lastMessage) {
-      setLastMsg(peer.lastMessage);
-    }
-  }, [peer.lastMessage]);
 
   const handleSelectGame = (game: GameType) => {
     setCurrentGame(game);
@@ -44,9 +33,7 @@ const Index = () => {
     setGameMode("local");
   };
 
-  const handleOnlineStart = (host: boolean, send: <T>(data: T) => void) => {
-    setIsHost(host);
-    setSendDataFn(() => send);
+  const handleOnlineStart = () => {
     setGameMode("online");
   };
 
@@ -54,8 +41,6 @@ const Index = () => {
     peer.disconnect();
     setCurrentGame("lobby");
     setGameMode("select");
-    setSendDataFn(null);
-    setLastMsg(null);
   };
 
   // Render game with appropriate mode
@@ -67,9 +52,9 @@ const Index = () => {
         <TicTacToe 
           onBack={handleBack} 
           isOnline={isOnline}
-          isHost={isHost}
+          isHost={peer.isHost}
           sendData={isOnline ? peer.sendData : undefined}
-          lastMessage={lastMsg}
+          lastMessage={peer.lastMessage}
         />
       );
     }
@@ -79,9 +64,9 @@ const Index = () => {
         <ConnectFour 
           onBack={handleBack}
           isOnline={isOnline}
-          isHost={isHost}
+          isHost={peer.isHost}
           sendData={isOnline ? peer.sendData : undefined}
-          lastMessage={lastMsg}
+          lastMessage={peer.lastMessage}
         />
       );
     }
@@ -108,6 +93,13 @@ const Index = () => {
         onBack={handleBack}
         onLocalPlay={handleLocalPlay}
         onGameStart={handleOnlineStart}
+        peerId={peer.peerId}
+        status={peer.status}
+        isHost={peer.isHost}
+        hostGame={peer.hostGame}
+        joinGame={peer.joinGame}
+        sendData={peer.sendData}
+        disconnect={peer.disconnect}
       />
     );
   }
