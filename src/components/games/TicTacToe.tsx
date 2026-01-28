@@ -1,8 +1,8 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { RotateCcw, Home } from "lucide-react";
-
+import { useGameEffects } from "@/hooks/useGameEffects";
 type Player = "X" | "O" | null;
 type Board = Player[];
 
@@ -30,7 +30,8 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, l
   const [board, setBoard] = useState<Board>(Array(9).fill(null));
   const [currentPlayer, setCurrentPlayer] = useState<"X" | "O">("X");
   const [winningLine, setWinningLine] = useState<number[] | null>(null);
-
+  const { playMove, playWin, playLose, playDraw, playClick } = useGameEffects();
+  const prevWinnerRef = useRef<Player>(null);
   // In online mode: Host is X, Guest is O
   const mySymbol: "X" | "O" = isOnline ? (isHost ? "X" : "O") : currentPlayer;
   const isMyTurn = !isOnline || currentPlayer === mySymbol;
@@ -73,9 +74,24 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, l
   const { winner } = checkWinner(board);
   const isDraw = !winner && board.every((cell) => cell !== null);
 
+  // Play sound effects on game end
+  useEffect(() => {
+    if (winner && winner !== prevWinnerRef.current) {
+      if (isOnline) {
+        winner === mySymbol ? playWin() : playLose();
+      } else {
+        playWin();
+      }
+    } else if (isDraw && !prevWinnerRef.current) {
+      playDraw();
+    }
+    prevWinnerRef.current = winner;
+  }, [winner, isDraw, isOnline, mySymbol, playWin, playLose, playDraw]);
   const handleCellClick = (index: number) => {
     if (board[index] || winner || (isOnline && !isMyTurn)) return;
 
+    playMove();
+    
     const newBoard = [...board];
     newBoard[index] = currentPlayer;
     setBoard(newBoard);
@@ -94,6 +110,8 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, l
   };
 
   const resetGame = () => {
+    playClick();
+    prevWinnerRef.current = null;
     setBoard(Array(9).fill(null));
     setCurrentPlayer("X");
     setWinningLine(null);
@@ -102,7 +120,6 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, l
       sendData({ type: "reset" });
     }
   };
-
   return (
     <div className="min-h-screen bg-hero-gradient flex flex-col">
       {/* Header */}

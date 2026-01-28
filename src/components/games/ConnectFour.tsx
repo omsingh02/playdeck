@@ -1,8 +1,8 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { RotateCcw, Home } from "lucide-react";
-
+import { useGameEffects } from "@/hooks/useGameEffects";
 type Player = 1 | 2 | null;
 type Board = Player[][];
 
@@ -32,7 +32,8 @@ export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData,
   const [winner, setWinner] = useState<Player>(null);
   const [winningCells, setWinningCells] = useState<[number, number][]>([]);
   const [hoverColumn, setHoverColumn] = useState<number | null>(null);
-
+  const { playMove, playWin, playLose, playDraw, playClick } = useGameEffects();
+  const prevWinnerRef = useRef<Player>(null);
   // In online mode: Host is Player 1, Guest is Player 2
   const myPlayer: 1 | 2 = isOnline ? (isHost ? 1 : 2) : currentPlayer;
   const isMyTurn = !isOnline || currentPlayer === myPlayer;
@@ -111,6 +112,8 @@ export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData,
     const row = getLowestEmptyRow(col);
     if (row === -1) return;
 
+    playMove();
+    
     const newBoard = board.map((r) => [...r]);
     newBoard[row][col] = currentPlayer;
     setBoard(newBoard);
@@ -128,10 +131,25 @@ export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData,
       setCurrentPlayer(currentPlayer === 1 ? 2 : 1);
     }
   };
-
   const isDraw = !winner && board.every((row) => row.every((cell) => cell !== null));
 
+  // Play sound effects on game end
+  useEffect(() => {
+    if (winner && winner !== prevWinnerRef.current) {
+      if (isOnline) {
+        winner === myPlayer ? playWin() : playLose();
+      } else {
+        playWin();
+      }
+    } else if (isDraw && !prevWinnerRef.current) {
+      playDraw();
+    }
+    prevWinnerRef.current = winner;
+  }, [winner, isDraw, isOnline, myPlayer, playWin, playLose, playDraw]);
+
   const resetGame = () => {
+    playClick();
+    prevWinnerRef.current = null;
     setBoard(Array(ROWS).fill(null).map(() => Array(COLS).fill(null)));
     setCurrentPlayer(1);
     setWinner(null);
