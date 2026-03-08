@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { Home, RotateCw, Check, Eye, EyeOff } from "lucide-react";
+import { Home, RotateCw, Eye, EyeOff } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
 
 // Ship definitions
@@ -13,7 +13,7 @@ const SHIPS = [
   { name: "Destroyer", size: 2 },
 ] as const;
 
-type CellState = "empty" | "ship" | "hit" | "miss" | "sunk";
+type CellState = "empty" | "ship" | "hit" | "miss" | "sunk" | "pending";
 type Phase = "setup" | "battle" | "passing" | "gameover";
 type Orientation = "horizontal" | "vertical";
 
@@ -72,6 +72,10 @@ const placeShipOnGrid = (
   return newGrid;
 };
 
+const allShipsSunk = (grid: CellState[][]): boolean => {
+  return !grid.some((row) => row.some((cell) => cell === "ship"));
+};
+
 export function Battleship({ onBack, isOnline = false, isHost = false, sendData, lastMessage }: BattleshipProps) {
   const { playMove, playWin, playLose, playError, playClick } = useGameEffects();
 
@@ -79,9 +83,12 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
   const [myGrid, setMyGrid] = useState<CellState[][]>(createEmptyGrid());
   const [enemyGrid, setEnemyGrid] = useState<CellState[][]>(createEmptyGrid());
 
-  // For local mode: opponent's hidden grid
-  const [opponentGrid, setOpponentGrid] = useState<CellState[][]>(createEmptyGrid());
-  const [opponentAttackGrid, setOpponentAttackGrid] = useState<CellState[][]>(createEmptyGrid());
+  // Local mode only: P2's hidden grid and P2's attack view
+  const [localP2Grid, setLocalP2Grid] = useState<CellState[][]>(createEmptyGrid());
+  const [localP2AttackGrid, setLocalP2AttackGrid] = useState<CellState[][]>(createEmptyGrid());
+
+  // Online mode: opponent's grid built from received ships
+  const [onlineOpponentGrid, setOnlineOpponentGrid] = useState<CellState[][]>(createEmptyGrid());
 
   // Setup state
   const [phase, setPhase] = useState<Phase>("setup");
@@ -92,91 +99,125 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
 
   // Battle state
   const [isMyTurn, setIsMyTurn] = useState(true);
-  const [currentPlayer, setCurrentPlayer] = useState<1 | 2>(1); // local mode
-  const [setupPlayer, setSetupPlayer] = useState<1 | 2>(1); // local setup tracking
+  const [currentPlayer, setCurrentPlayer] = useState<1 | 2>(1);
+  const [setupPlayer, setSetupPlayer] = useState<1 | 2>(1);
   const [message, setMessage] = useState("Place your ships!");
+  const [statusFlash, setStatusFlash] = useState<string | null>(null);
   const [gameOver, setGameOver] = useState(false);
 
   // Online state
   const [opponentReady, setOpponentReady] = useState(false);
-  const [myShipsForOnline, setMyShipsForOnline] = useState<ShipPlacement[]>([]);
+  const [myShips, setMyShips] = useState<ShipPlacement[]>([]);
   const [opponentShips, setOpponentShips] = useState<ShipPlacement[]>([]);
 
-  // Check if all ships of a player are sunk
-  const allShipsSunk = useCallback((grid: CellState[][]): boolean => {
-    return !grid.some((row) => row.some((cell) => cell === "ship"));
+  // Refs to avoid stale closures in message handler
+  const myGridRef = useRef(myGrid);
+  const myShipsRef = useRef(myShips);
+  const opponentShipsRef = useRef(opponentShips);
+  const phaseRef = useRef(phase);
+
+  useEffect(() => { myGridRef.current = myGrid; }, [myGrid]);
+  useEffect(() => { myShipsRef.current = myShips; }, [myShips]);
+  useEffect(() => { opponentShipsRef.current = opponentShips; }, [opponentShips]);
+  useEffect(() => { phaseRef.current = phase; }, [phase]);
+
+  // Status flash helper
+  const flash = useCallback((text: string) => {
+    setStatusFlash(text);
+    setTimeout(() => setStatusFlash(null), 1200);
   }, []);
 
-  // Handle online messages
+  // Handle online messages — reads from refs, no stale closure issues
   useEffect(() => {
     if (!isOnline || !lastMessage || typeof lastMessage !== "object") return;
     const msg = lastMessage as Record<string, unknown>;
 
     if (msg.type === "ready") {
       setOpponentReady(true);
-      setOpponentShips(msg.ships as ShipPlacement[]);
-      // Build opponent grid from their ships
+      const ships = msg.ships as ShipPlacement[];
+      setOpponentShips(ships);
+      opponentShipsRef.current = ships;
+
       let grid = createEmptyGrid();
-      (msg.ships as ShipPlacement[]).forEach((ship) => {
+      ships.forEach((ship) => {
         grid = placeShipOnGrid(grid, ship.row, ship.col, ship.size, ship.orientation);
       });
-      setOpponentGrid(grid);
+      setOnlineOpponentGrid(grid);
 
-      if (phase === "battle") {
-        setMessage(isMyTurn ? "Your turn — fire!" : "Waiting for opponent...");
+      if (phaseRef.current === "battle") {
+        // already in battle, just update message
       }
     }
 
     if (msg.type === "fire") {
       const { row, col } = msg as { row: number; col: number };
-      setMyGrid((prev) => {
-        const newGrid = prev.map((r) => [...r]);
-        const wasShip = newGrid[row][col] === "ship";
-        newGrid[row][col] = wasShip ? "hit" : "miss";
 
-        // Check if a ship was sunk
-        let sunkShip: string | null = null;
-        if (wasShip) {
-          for (const ship of myShipsForOnline) {
-            const cells = getShipCells(ship.row, ship.col, ship.size, ship.orientation);
-            const allHit = cells.every(([r, c]) => {
-              if (r === row && c === col) return true;
-              return newGrid[r][c] === "hit" || newGrid[r][c] === "sunk";
+      // Read current grid from ref
+      const currentGrid = myGridRef.current.map((r) => [...r]);
+      const wasShip = currentGrid[row][col] === "ship";
+      currentGrid[row][col] = wasShip ? "hit" : "miss";
+
+      let sunkShip: string | null = null;
+      if (wasShip) {
+        for (const ship of myShipsRef.current) {
+          const cells = getShipCells(ship.row, ship.col, ship.size, ship.orientation);
+          const allHit = cells.every(([r, c]) => {
+            if (r === row && c === col) return true;
+            return currentGrid[r][c] === "hit" || currentGrid[r][c] === "sunk";
+          });
+          if (allHit) {
+            sunkShip = ship.name;
+            cells.forEach(([r, c]) => {
+              currentGrid[r][c] = "sunk";
             });
-            if (allHit) {
-              sunkShip = ship.name;
-              cells.forEach(([r, c]) => {
-                newGrid[r][c] = "sunk";
-              });
-            }
           }
         }
+      }
 
-        sendData?.({
-          type: "result",
-          row,
-          col,
-          hit: wasShip,
-          sunk: sunkShip,
-          allSunk: allShipsSunk(newGrid),
-        });
+      const iAllSunk = allShipsSunk(currentGrid);
 
-        if (wasShip) playError();
-        return newGrid;
+      // Update state
+      setMyGrid(currentGrid);
+      myGridRef.current = currentGrid;
+
+      // Send result OUTSIDE of setState
+      sendData?.({
+        type: "result",
+        row,
+        col,
+        hit: wasShip,
+        sunk: sunkShip,
+        allSunk: iAllSunk,
       });
-      setIsMyTurn(true);
-      setMessage("Your turn — fire!");
+
+      if (wasShip) {
+        playError();
+        flash(sunkShip ? `💀 Your ${sunkShip} was sunk!` : "💥 You were hit!");
+      } else {
+        flash("🌊 They missed!");
+      }
+
+      // Handle losing condition
+      if (iAllSunk) {
+        setPhase("gameover");
+        setMessage("You lose! 💀");
+        setGameOver(true);
+        playLose();
+      } else {
+        setIsMyTurn(true);
+        setMessage("Your turn — fire!");
+      }
     }
 
     if (msg.type === "result") {
       const { row, col, hit, sunk, allSunk } = msg as {
         row: number; col: number; hit: boolean; sunk: string | null; allSunk: boolean;
       };
+
       setEnemyGrid((prev) => {
         const newGrid = prev.map((r) => [...r]);
         if (sunk) {
-          // Mark all cells of sunk ship
-          const ship = opponentShips.find((s) => s.name === sunk);
+          const ship = opponentShipsRef.current.find((s) => s.name === sunk);
           if (ship) {
             getShipCells(ship.row, ship.col, ship.size, ship.orientation).forEach(([r, c]) => {
               newGrid[r][c] = "sunk";
@@ -188,7 +229,12 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
         return newGrid;
       });
 
-      if (hit) playMove();
+      if (hit) {
+        playMove();
+        flash(sunk ? `🔥 You sunk their ${sunk}!` : "🎯 Hit!");
+      } else {
+        flash("🌊 Miss!");
+      }
 
       if (allSunk) {
         setPhase("gameover");
@@ -217,28 +263,28 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
 
   const handleSetupClick = (row: number, col: number) => {
     if (phase !== "setup") return;
+    if (currentShipIndex >= SHIPS.length) return;
 
-    const localCurrentShipIndex = currentShipIndex;
-    if (localCurrentShipIndex >= SHIPS.length) return;
-
-    const ship = SHIPS[localCurrentShipIndex];
-    if (!canPlaceShip(isOnline ? myGrid : (setupPlayer === 1 ? myGrid : opponentGrid), row, col, ship.size, orientation)) {
+    const ship = SHIPS[currentShipIndex];
+    const grid = isOnline ? myGrid : (setupPlayer === 1 ? myGrid : localP2Grid);
+    if (!canPlaceShip(grid, row, col, ship.size, orientation)) {
       playError();
       return;
     }
 
     playClick();
-
     const placement: ShipPlacement = { name: ship.name, size: ship.size, row, col, orientation };
+    const nextIndex = currentShipIndex + 1;
 
     if (isOnline) {
       setMyGrid((prev) => placeShipOnGrid(prev, row, col, ship.size, orientation));
       const newPlaced = [...placedShips, placement];
       setPlacedShips(newPlaced);
-      setCurrentShipIndex(localCurrentShipIndex + 1);
+      setCurrentShipIndex(nextIndex);
 
       if (newPlaced.length === SHIPS.length) {
-        setMyShipsForOnline(newPlaced);
+        setMyShips(newPlaced);
+        myShipsRef.current = newPlaced;
         sendData?.({ type: "ready", ships: newPlaced });
         if (opponentReady) {
           setPhase("battle");
@@ -248,7 +294,7 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
           setMessage("Waiting for opponent to place ships...");
         }
       } else {
-        setMessage(`Place your ${SHIPS[localCurrentShipIndex + 1].name} (${SHIPS[localCurrentShipIndex + 1].size})`);
+        setMessage(`Place your ${SHIPS[nextIndex].name} (${SHIPS[nextIndex].size})`);
       }
     } else {
       // Local mode
@@ -256,29 +302,30 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
         setMyGrid((prev) => placeShipOnGrid(prev, row, col, ship.size, orientation));
         const newPlaced = [...placedShips, placement];
         setPlacedShips(newPlaced);
-        setCurrentShipIndex(localCurrentShipIndex + 1);
+        setCurrentShipIndex(nextIndex);
 
         if (newPlaced.length === SHIPS.length) {
           setPhase("passing");
           setMessage("Pass the device to Player 2");
-          setMyShipsForOnline(newPlaced); // store P1 ships
+          setMyShips(newPlaced);
         } else {
-          setMessage(`P1: Place ${SHIPS[localCurrentShipIndex + 1].name} (${SHIPS[localCurrentShipIndex + 1].size})`);
+          setMessage(`P1: Place ${SHIPS[nextIndex].name} (${SHIPS[nextIndex].size})`);
         }
       } else {
-        setOpponentGrid((prev) => placeShipOnGrid(prev, row, col, ship.size, orientation));
+        setLocalP2Grid((prev) => placeShipOnGrid(prev, row, col, ship.size, orientation));
         const newPlaced = [...placedShips, placement];
         setPlacedShips(newPlaced);
-        setCurrentShipIndex(localCurrentShipIndex + 1);
+        setCurrentShipIndex(nextIndex);
 
         if (newPlaced.length === SHIPS.length) {
           setOpponentShips(newPlaced);
+          opponentShipsRef.current = newPlaced;
           setPhase("battle");
           setCurrentPlayer(1);
           setIsMyTurn(true);
           setMessage("Player 1's turn — fire!");
         } else {
-          setMessage(`P2: Place ${SHIPS[localCurrentShipIndex + 1].name} (${SHIPS[localCurrentShipIndex + 1].size})`);
+          setMessage(`P2: Place ${SHIPS[nextIndex].name} (${SHIPS[nextIndex].size})`);
         }
       }
     }
@@ -293,7 +340,6 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
       setPhase("setup");
       setMessage(`P2: Place ${SHIPS[0].name} (${SHIPS[0].size})`);
     } else {
-      // Between turns
       setPhase("battle");
       setMessage(`Player ${currentPlayer}'s turn — fire!`);
     }
@@ -308,12 +354,18 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
         playError();
         return;
       }
+      // Optimistic pending state
+      setEnemyGrid((prev) => {
+        const newGrid = prev.map((r) => [...r]);
+        newGrid[row][col] = "pending";
+        return newGrid;
+      });
       sendData?.({ type: "fire", row, col });
       playMove();
     } else {
       // Local mode
-      const targetGrid = currentPlayer === 1 ? opponentGrid : myGrid;
-      const attackGrid = currentPlayer === 1 ? enemyGrid : opponentAttackGrid;
+      const targetGrid = currentPlayer === 1 ? localP2Grid : myGrid;
+      const attackGrid = currentPlayer === 1 ? enemyGrid : localP2AttackGrid;
 
       if (attackGrid[row][col] !== "empty") {
         playError();
@@ -330,8 +382,7 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
         newTargetGrid[row][col] = "hit";
         newAttackGrid[row][col] = "hit";
 
-        // Check sunk
-        const ships = currentPlayer === 1 ? opponentShips : myShipsForOnline;
+        const ships = currentPlayer === 1 ? opponentShips : myShips;
         for (const ship of ships) {
           const cells = getShipCells(ship.row, ship.col, ship.size, ship.orientation);
           const allHit = cells.every(([r, c]) => newTargetGrid[r][c] === "hit" || newTargetGrid[r][c] === "sunk");
@@ -343,17 +394,19 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
             });
           }
         }
+        flash(sunkShip ? `🔥 ${sunkShip} sunk!` : "🎯 Hit!");
       } else {
         newTargetGrid[row][col] = "miss";
         newAttackGrid[row][col] = "miss";
+        flash("🌊 Miss!");
       }
 
       if (currentPlayer === 1) {
-        setOpponentGrid(newTargetGrid);
+        setLocalP2Grid(newTargetGrid);
         setEnemyGrid(newAttackGrid);
       } else {
         setMyGrid(newTargetGrid);
-        setOpponentAttackGrid(newAttackGrid);
+        setLocalP2AttackGrid(newAttackGrid);
       }
 
       if (allShipsSunk(newTargetGrid)) {
@@ -364,7 +417,6 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
         return;
       }
 
-      // Switch turns with passing screen
       const nextPlayer = currentPlayer === 1 ? 2 : 1;
       setCurrentPlayer(nextPlayer as 1 | 2);
       setPhase("passing");
@@ -375,8 +427,9 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
   const resetGame = () => {
     setMyGrid(createEmptyGrid());
     setEnemyGrid(createEmptyGrid());
-    setOpponentGrid(createEmptyGrid());
-    setOpponentAttackGrid(createEmptyGrid());
+    setLocalP2Grid(createEmptyGrid());
+    setLocalP2AttackGrid(createEmptyGrid());
+    setOnlineOpponentGrid(createEmptyGrid());
     setPhase("setup");
     setPlacedShips([]);
     setCurrentShipIndex(0);
@@ -386,9 +439,10 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
     setSetupPlayer(1);
     setGameOver(false);
     setOpponentReady(false);
-    setMyShipsForOnline([]);
+    setMyShips([]);
     setOpponentShips([]);
     setMessage("Place your ships!");
+    setStatusFlash(null);
   };
 
   const handleHover = (row: number, col: number) => {
@@ -397,10 +451,9 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
       return;
     }
     const ship = SHIPS[currentShipIndex];
-    const cells = getShipCells(row, col, ship.size, orientation);
-    const grid = isOnline ? myGrid : (setupPlayer === 1 ? myGrid : opponentGrid);
+    const grid = isOnline ? myGrid : (setupPlayer === 1 ? myGrid : localP2Grid);
     const valid = canPlaceShip(grid, row, col, ship.size, orientation);
-    setHoverCells(valid ? cells : []);
+    setHoverCells(valid ? getShipCells(row, col, ship.size, orientation) : []);
   };
 
   const renderCell = (
@@ -417,6 +470,9 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
 
     if (isHovered) {
       cellClass = "border-primary bg-primary/30 shadow-[0_0_6px_hsl(var(--primary)/0.4)]";
+    } else if (cellState === "pending") {
+      cellClass = "border-accent/50 bg-accent/20";
+      inner = <span className="absolute inset-0 flex items-center justify-center"><span className="w-[30%] h-[30%] rounded-full bg-accent animate-pulse" /></span>;
     } else if (cellState === "sunk") {
       cellClass = "border-destructive bg-destructive/50 shadow-[inset_0_0_8px_hsl(var(--destructive)/0.5)]";
       inner = <span className="absolute inset-0 flex items-center justify-center text-destructive-foreground font-bold text-[0.5rem] leading-none">✕</span>;
@@ -505,7 +561,7 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
     );
   }
 
-  const setupGrid = isOnline ? myGrid : (setupPlayer === 1 ? myGrid : opponentGrid);
+  const setupGrid = isOnline ? myGrid : (setupPlayer === 1 ? myGrid : localP2Grid);
   const currentShip = currentShipIndex < SHIPS.length ? SHIPS[currentShipIndex] : null;
 
   return (
@@ -523,6 +579,9 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
       <div className="px-4 mb-3">
         <div className="bg-card border border-border rounded-xl px-4 py-2.5 text-center">
           <p className="text-sm font-medium">{message}</p>
+          {statusFlash && (
+            <p className="text-xs font-bold text-primary mt-1 animate-pulse">{statusFlash}</p>
+          )}
         </div>
       </div>
 
@@ -575,23 +634,20 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
         </div>
       )}
 
-      {/* Battle phase — side by side on desktop, stacked compact on mobile */}
+      {/* Battle phase */}
       {phase === "battle" && (
         <div className="flex-1 px-4 pb-4 flex flex-col md:flex-row gap-3 overflow-hidden">
-          {/* Attack grid — primary focus */}
           <div className="flex-1 min-w-0">
             {renderGrid(
-              isOnline ? enemyGrid : (currentPlayer === 1 ? enemyGrid : opponentAttackGrid),
+              isOnline ? enemyGrid : (currentPlayer === 1 ? enemyGrid : localP2AttackGrid),
               handleBattleClick,
               false,
               "🎯 Enemy Waters"
             )}
           </div>
-
-          {/* Own grid — smaller reference */}
           <div className="flex-1 min-w-0 opacity-80">
             {renderGrid(
-              isOnline ? myGrid : (currentPlayer === 1 ? myGrid : opponentGrid),
+              isOnline ? myGrid : (currentPlayer === 1 ? myGrid : localP2Grid),
               () => {},
               true,
               "🚢 Your Fleet",
