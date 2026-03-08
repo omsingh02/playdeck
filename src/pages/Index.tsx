@@ -9,7 +9,7 @@ import { Grid3X3, Crosshair, Circle, Disc, Gamepad2, Zap } from "lucide-react";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { usePeer } from "@/hooks/usePeer";
 
-type GameType = "lobby" | "tictactoe" | "battleship" | "connectfour";
+type GameType = "lobby" | "tictactoe" | "battleship" | "connectfour" | "reversi";
 type GameMode = "select" | "lobby" | "local" | "online";
 
 const Index = () => {
