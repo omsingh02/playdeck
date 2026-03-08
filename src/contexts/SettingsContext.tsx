@@ -3,12 +3,14 @@ import { createContext, useContext, useState, useCallback, useEffect, type React
 interface Settings {
   soundEnabled: boolean;
   hapticEnabled: boolean;
+  musicEnabled: boolean;
   themeColor: string;
 }
 
 interface SettingsContextType extends Settings {
   toggleSound: () => void;
   toggleHaptic: () => void;
+  toggleMusic: () => void;
   setThemeColor: (color: string) => void;
 }
 
@@ -20,10 +22,10 @@ function loadSettings(): Settings {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      return { soundEnabled: true, hapticEnabled: true, themeColor: DEFAULT_THEME, ...parsed };
+      return { soundEnabled: true, hapticEnabled: true, musicEnabled: false, themeColor: DEFAULT_THEME, ...parsed };
     }
   } catch {}
-  return { soundEnabled: true, hapticEnabled: true, themeColor: DEFAULT_THEME };
+  return { soundEnabled: true, hapticEnabled: true, musicEnabled: false, themeColor: DEFAULT_THEME };
 }
 
 function saveSettings(s: Settings) {
@@ -39,7 +41,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.style.setProperty("--primary", settings.themeColor);
     document.documentElement.style.setProperty("--ring", settings.themeColor);
-    // Update glow to match
     const glowValue = `0 0 20px hsl(${settings.themeColor} / 0.4)`;
     document.documentElement.style.setProperty("--glow-primary", glowValue);
   }, [settings.themeColor]);
@@ -60,6 +61,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const toggleMusic = useCallback(() => {
+    setSettings((prev) => {
+      const next = { ...prev, musicEnabled: !prev.musicEnabled };
+      saveSettings(next);
+      return next;
+    });
+  }, []);
+
   const setThemeColor = useCallback((color: string) => {
     setSettings((prev) => {
       const next = { ...prev, themeColor: color };
@@ -69,7 +78,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <SettingsContext.Provider value={{ ...settings, toggleSound, toggleHaptic, setThemeColor }}>
+    <SettingsContext.Provider value={{ ...settings, toggleSound, toggleHaptic, toggleMusic, setThemeColor }}>
       {children}
     </SettingsContext.Provider>
   );
