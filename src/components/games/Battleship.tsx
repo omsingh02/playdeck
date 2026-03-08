@@ -575,24 +575,29 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
         </div>
       )}
 
-      {/* Battle phase */}
+      {/* Battle phase — side by side on desktop, stacked compact on mobile */}
       {phase === "battle" && (
-        <div className="flex-1 px-4 pb-4 flex flex-col gap-3 overflow-auto">
-          {/* Attack grid */}
-          {renderGrid(
-            isOnline ? enemyGrid : (currentPlayer === 1 ? enemyGrid : opponentAttackGrid),
-            handleBattleClick,
-            false,
-            "Enemy Waters"
-          )}
+        <div className="flex-1 px-4 pb-4 flex flex-col md:flex-row gap-3 overflow-hidden">
+          {/* Attack grid — primary focus */}
+          <div className="flex-1 min-w-0">
+            {renderGrid(
+              isOnline ? enemyGrid : (currentPlayer === 1 ? enemyGrid : opponentAttackGrid),
+              handleBattleClick,
+              false,
+              "🎯 Enemy Waters"
+            )}
+          </div>
 
-          {/* Own grid (read-only) */}
-          {renderGrid(
-            isOnline ? myGrid : (currentPlayer === 1 ? myGrid : opponentGrid),
-            () => {},
-            true,
-            "Your Fleet"
-          )}
+          {/* Own grid — smaller reference */}
+          <div className="flex-1 min-w-0 opacity-80">
+            {renderGrid(
+              isOnline ? myGrid : (currentPlayer === 1 ? myGrid : opponentGrid),
+              () => {},
+              true,
+              "🚢 Your Fleet",
+              true
+            )}
+          </div>
         </div>
       )}
     </div>
