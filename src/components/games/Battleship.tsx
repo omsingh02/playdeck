@@ -447,12 +447,13 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
     grid: CellState[][],
     onClick: (r: number, c: number) => void,
     showShips: boolean,
-    label: string
+    label: string,
+    compact = false
   ) => (
     <div className="w-full">
-      <p className="text-xs text-muted-foreground mb-1.5 font-medium uppercase tracking-wider">{label}</p>
+      <p className="text-[10px] text-muted-foreground mb-1 font-semibold uppercase tracking-widest">{label}</p>
       <div
-        className="grid gap-0.5"
+        className={cn("grid", compact ? "gap-[1px]" : "gap-0.5")}
         style={{ gridTemplateColumns: "repeat(10, 1fr)" }}
         onMouseLeave={() => setHoverCells([])}
       >
