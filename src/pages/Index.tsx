@@ -72,8 +72,16 @@ const Index = () => {
       );
     }
 
-    if (currentGame === "scribble") {
-      return <Scribble onBack={handleBack} />;
+    if (currentGame === "battleship") {
+      return (
+        <Battleship
+          onBack={handleBack}
+          isOnline={isOnline}
+          isHost={peer.isHost}
+          sendData={isOnline ? peer.sendData : undefined}
+          lastMessage={peer.lastMessage}
+        />
+      );
     }
 
     return null;
