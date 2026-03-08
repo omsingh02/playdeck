@@ -34,7 +34,7 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, l
   const [winningLine, setWinningLine] = useState<number[] | null>(null);
   const [scores, setScores] = useState({ X: 0, O: 0, draws: 0 });
   const { playMove, playWin, playLose, playDraw, playClick } = useGameEffects();
-  useAmbientMusic(true);
+  useAmbientMusic(true, "chill");
   const prevWinnerRef = useRef<Player>(null);
 
   const mySymbol: "X" | "O" = isOnline ? (isHost ? "X" : "O") : currentPlayer;
