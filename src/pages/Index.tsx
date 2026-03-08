@@ -5,12 +5,17 @@ import { TicTacToe } from "@/components/games/TicTacToe";
 import { Battleship } from "@/components/games/Battleship";
 import { ConnectFour } from "@/components/games/ConnectFour";
 import { Reversi } from "@/components/games/Reversi";
-import { Grid3X3, Crosshair, Circle, Disc, Gamepad2, Zap } from "lucide-react";
+import { Checkers } from "@/components/games/Checkers";
+import { Minesweeper } from "@/components/games/Minesweeper";
+import { Snake } from "@/components/games/Snake";
+import { Grid3X3, Crosshair, Circle, Disc, Gamepad2, Zap, Crown, Bomb, Worm } from "lucide-react";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { usePeer } from "@/hooks/usePeer";
 
-type GameType = "lobby" | "tictactoe" | "battleship" | "connectfour" | "reversi";
+type GameType = "lobby" | "tictactoe" | "battleship" | "connectfour" | "reversi" | "checkers" | "minesweeper" | "snake";
 type GameMode = "select" | "lobby" | "local" | "online";
+
+const SINGLE_PLAYER_GAMES: GameType[] = ["minesweeper", "snake"];
 
 const Index = () => {
   const [currentGame, setCurrentGame] = useState<GameType>("lobby");
