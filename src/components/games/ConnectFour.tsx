@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { RotateCcw, Home, Trophy } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
+import { useAmbientMusic } from "@/hooks/useAmbientMusic";
 
 type Player = 1 | 2 | null;
 type Board = Player[][];

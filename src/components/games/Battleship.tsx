@@ -4,6 +4,7 @@ import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 import { Home, RotateCw, Eye, EyeOff, Ship, Anchor } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
+import { useAmbientMusic } from "@/hooks/useAmbientMusic";
 
 // Ship definitions
 const SHIPS = [
