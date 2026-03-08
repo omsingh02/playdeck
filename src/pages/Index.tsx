@@ -193,6 +193,17 @@ const Index = () => {
             accentColor="primary"
           />
         </div>
+
+        <div className="animate-slide-in-bottom stagger-4">
+          <GameCard
+            title="Reversi"
+            description="Flip & conquer the board"
+            icon={<Disc className="w-6 h-6" />}
+            players="2 Players"
+            onClick={() => handleSelectGame("reversi")}
+            accentColor="accent"
+          />
+        </div>
       </main>
 
       {/* Footer */}
