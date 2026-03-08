@@ -134,6 +134,9 @@ const Index = () => {
       battleship: "Battleship",
       connectfour: "Connect Four",
       reversi: "Reversi",
+      checkers: "Checkers",
+      minesweeper: "Minesweeper",
+      snake: "Snake",
     };
 
     return (
