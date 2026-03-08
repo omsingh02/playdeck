@@ -50,6 +50,10 @@
     --sidebar-accent-foreground: 210 20% 90%;
     --sidebar-border: 220 15% 18%;
     --sidebar-ring: 180 100% 50%;
+
+    /* Success color */
+    --success: 142 72% 45%;
+    --success-foreground: 210 20% 98%;
   }
 }
 
@@ -93,6 +97,17 @@
     background: var(--gradient-hero);
   }
 
+  /* Dot grid background */
+  .bg-dot-grid {
+    background-image: radial-gradient(circle, hsl(var(--muted-foreground) / 0.12) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+
+  /* Grid labels */
+  .grid-label {
+    @apply text-[8px] font-mono text-muted-foreground/60 flex items-center justify-center select-none;
+  }
+
   .animate-pulse-glow {
     animation: pulse-glow 2s ease-in-out infinite;
   }
@@ -116,6 +131,82 @@
     }
     50% {
       transform: translateY(-8px);
+    }
+  }
+
+  /* Ripple effect for water cells */
+  .animate-ripple {
+    animation: ripple 1.5s ease-out;
+  }
+
+  @keyframes ripple {
+    0% {
+      box-shadow: 0 0 0 0 hsl(var(--primary) / 0.4);
+    }
+    100% {
+      box-shadow: 0 0 0 8px hsl(var(--primary) / 0);
+    }
+  }
+
+  /* Staggered entrance */
+  .stagger-1 { animation-delay: 0ms; }
+  .stagger-2 { animation-delay: 80ms; }
+  .stagger-3 { animation-delay: 160ms; }
+  .stagger-4 { animation-delay: 240ms; }
+  .stagger-5 { animation-delay: 320ms; }
+
+  /* Slide in from bottom */
+  .animate-slide-in-bottom {
+    animation: slide-in-bottom 0.4s ease-out both;
+  }
+
+  @keyframes slide-in-bottom {
+    from {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  /* Grid line glow */
+  .grid-glow {
+    box-shadow: 0 0 12px hsl(var(--primary) / 0.15), inset 0 0 12px hsl(var(--primary) / 0.05);
+  }
+
+  /* Shimmer effect */
+  .animate-shimmer {
+    background: linear-gradient(
+      110deg,
+      hsl(var(--secondary)) 0%,
+      hsl(var(--muted)) 45%,
+      hsl(var(--secondary)) 55%,
+      hsl(var(--muted)) 100%
+    );
+    background-size: 200% 100%;
+    animation: shimmer 2s linear infinite;
+  }
+
+  @keyframes shimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+  }
+
+  /* Status flash slide */
+  .animate-status-flash {
+    animation: status-flash 0.3s ease-out;
+  }
+
+  @keyframes status-flash {
+    from {
+      opacity: 0;
+      transform: translateY(-8px) scale(0.95);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
     }
   }
 }

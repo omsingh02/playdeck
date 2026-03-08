@@ -1,15 +1,16 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { RotateCcw, Home } from "lucide-react";
+import { RotateCcw, Home, Trophy } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
+
 type Player = "X" | "O" | null;
 type Board = Player[];
 
 const WINNING_COMBINATIONS = [
-  [0, 1, 2], [3, 4, 5], [6, 7, 8], // Rows
-  [0, 3, 6], [1, 4, 7], [2, 5, 8], // Columns
-  [0, 4, 8], [2, 4, 6], // Diagonals
+  [0, 1, 2], [3, 4, 5], [6, 7, 8],
+  [0, 3, 6], [1, 4, 7], [2, 5, 8],
+  [0, 4, 8], [2, 4, 6],
 ];
 
 interface GameMessage {
@@ -30,9 +31,10 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, l
   const [board, setBoard] = useState<Board>(Array(9).fill(null));
   const [currentPlayer, setCurrentPlayer] = useState<"X" | "O">("X");
   const [winningLine, setWinningLine] = useState<number[] | null>(null);
+  const [scores, setScores] = useState({ X: 0, O: 0, draws: 0 });
   const { playMove, playWin, playLose, playDraw, playClick } = useGameEffects();
   const prevWinnerRef = useRef<Player>(null);
-  // In online mode: Host is X, Guest is O
+
   const mySymbol: "X" | "O" = isOnline ? (isHost ? "X" : "O") : currentPlayer;
   const isMyTurn = !isOnline || currentPlayer === mySymbol;
 
@@ -45,22 +47,17 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, l
     return { winner: null, line: null };
   }, []);
 
-  // Handle incoming messages
   useEffect(() => {
     if (!isOnline || !lastMessage) return;
-    
     const msg = lastMessage as GameMessage;
-    
     if (msg.type === "move" && msg.index !== undefined && msg.player) {
       setBoard((prev) => {
         const newBoard = [...prev];
         newBoard[msg.index!] = msg.player!;
-        
         const result = checkWinner(newBoard);
         if (result.winner) {
           setWinningLine(result.line);
         }
-        
         return newBoard;
       });
       setCurrentPlayer((prev) => (prev === "X" ? "O" : "X"));
@@ -74,33 +71,30 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, l
   const { winner } = checkWinner(board);
   const isDraw = !winner && board.every((cell) => cell !== null);
 
-  // Play sound effects on game end
   useEffect(() => {
     if (winner && winner !== prevWinnerRef.current) {
+      setScores((s) => ({ ...s, [winner]: s[winner as "X" | "O"] + 1 }));
       if (isOnline) {
         winner === mySymbol ? playWin() : playLose();
       } else {
         playWin();
       }
     } else if (isDraw && !prevWinnerRef.current) {
+      setScores((s) => ({ ...s, draws: s.draws + 1 }));
       playDraw();
     }
     prevWinnerRef.current = winner;
   }, [winner, isDraw, isOnline, mySymbol, playWin, playLose, playDraw]);
+
   const handleCellClick = (index: number) => {
     if (board[index] || winner || (isOnline && !isMyTurn)) return;
-
     playMove();
-    
     const newBoard = [...board];
     newBoard[index] = currentPlayer;
     setBoard(newBoard);
-
-    // Send move to peer
     if (isOnline && sendData) {
       sendData({ type: "move", index, player: currentPlayer });
     }
-
     const result = checkWinner(newBoard);
     if (result.winner) {
       setWinningLine(result.line);
@@ -115,13 +109,13 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, l
     setBoard(Array(9).fill(null));
     setCurrentPlayer("X");
     setWinningLine(null);
-    
     if (isOnline && sendData) {
       sendData({ type: "reset" });
     }
   };
+
   return (
-    <div className="min-h-screen bg-hero-gradient flex flex-col">
+    <div className="min-h-screen bg-hero-gradient bg-dot-grid flex flex-col">
       {/* Header */}
       <header className="flex items-center justify-between p-4">
         <Button variant="ghost" size="icon" onClick={onBack}>
@@ -133,28 +127,54 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, l
         </Button>
       </header>
 
+      {/* Score Tracker */}
+      <div className="flex items-center justify-center gap-4 px-4 mb-2">
+        <div className={cn(
+          "flex items-center gap-2 px-3 py-1.5 rounded-lg border text-sm font-medium",
+          "bg-primary/10 border-primary/30 text-primary"
+        )}>
+          <span className="font-display font-bold">X</span>
+          <span>{scores.X}</span>
+        </div>
+        <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-border text-sm text-muted-foreground">
+          <Trophy className="w-3.5 h-3.5" />
+          <span>{scores.draws}</span>
+        </div>
+        <div className={cn(
+          "flex items-center gap-2 px-3 py-1.5 rounded-lg border text-sm font-medium",
+          "bg-accent/10 border-accent/30 text-accent"
+        )}>
+          <span className="font-display font-bold">O</span>
+          <span>{scores.O}</span>
+        </div>
+      </div>
+
       {/* Online indicator */}
       {isOnline && (
-        <div className="text-center">
+        <div className="text-center mb-1">
           <span className={cn(
-            "text-sm px-3 py-1 rounded-full",
+            "text-xs px-3 py-1 rounded-full inline-flex items-center gap-1.5",
             isHost ? "bg-primary/20 text-primary" : "bg-accent/20 text-accent"
           )}>
+            <span className="relative flex h-1.5 w-1.5">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-current opacity-75" />
+              <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-current" />
+            </span>
             You are {mySymbol}
           </span>
         </div>
       )}
 
       {/* Game Status */}
-      <div className="text-center py-4">
+      <div className="text-center py-3">
         {winner ? (
-          <p className="text-2xl font-display font-bold text-glow">
+          <p className="text-2xl font-display font-bold text-glow animate-bounce-in">
             <span className={winner === "X" ? "text-primary" : "text-accent"}>
-              {isOnline ? (winner === mySymbol ? "You win!" : "You lose!") : `Player ${winner} wins!`}
+              {isOnline ? (winner === mySymbol ? "You win! 🎉" : "You lose!") : `Player ${winner} wins!`}
             </span>
           </p>
         ) : isDraw ? (
-          <p className="text-2xl font-display font-bold text-muted-foreground">
+          <p className="text-2xl font-display font-bold text-muted-foreground animate-scale-in">
             It's a draw!
           </p>
         ) : (
@@ -181,7 +201,7 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, l
 
       {/* Game Board */}
       <div className="flex-1 flex items-center justify-center p-4">
-        <div className="grid grid-cols-3 gap-3 w-full max-w-xs aspect-square">
+        <div className="grid grid-cols-3 gap-3 w-full max-w-xs aspect-square grid-glow rounded-2xl p-2">
           {board.map((cell, index) => (
             <button
               key={index}
@@ -192,19 +212,31 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, l
                 "flex items-center justify-center",
                 "text-5xl font-display font-bold",
                 !cell && !winner && isMyTurn && "hover:bg-secondary hover:border-primary/50 active:scale-95",
+                !cell && !winner && isMyTurn && (
+                  currentPlayer === "X" 
+                    ? "hover:text-primary/20" 
+                    : "hover:text-accent/20"
+                ),
                 winningLine?.includes(index) && "animate-pulse-glow border-primary",
-                cell === "X" ? "text-primary" : "text-accent",
+                cell === "X" ? "text-primary" : cell === "O" ? "text-accent" : "",
                 !cell && !winner ? "border-border" : "border-border",
                 isOnline && !isMyTurn && !cell && "opacity-50"
               )}
             >
-              {cell && (
+              {cell ? (
                 <span className={cn(
                   "animate-scale-in",
                   cell === "X" ? "text-glow" : "text-glow-accent"
                 )}>
                   {cell}
                 </span>
+              ) : (
+                // Ghost preview of current player on hover
+                !winner && isMyTurn && (
+                  <span className="opacity-0 group-hover:opacity-100 transition-opacity">
+                    {currentPlayer}
+                  </span>
+                )
               )}
             </button>
           ))}

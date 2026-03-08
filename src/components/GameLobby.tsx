@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -11,7 +11,6 @@ interface GameLobbyProps {
   onGameStart: () => void;
   onBack: () => void;
   onLocalPlay: () => void;
-  // Peer props passed from parent
   peerId: string | null;
   status: ConnectionStatus;
   isHost: boolean;
@@ -65,8 +64,8 @@ export function GameLobby({
   // Connected - ready to start
   if (status === "connected") {
     return (
-      <div className="min-h-screen bg-hero-gradient flex flex-col items-center justify-center p-6">
-        <div className="w-full max-w-sm space-y-6 text-center animate-scale-in">
+      <div className="min-h-screen bg-hero-gradient bg-dot-grid flex flex-col items-center justify-center p-6">
+        <div className="w-full max-w-sm space-y-6 text-center animate-fade-in-up">
           <div className="w-16 h-16 mx-auto rounded-2xl bg-primary/20 border border-primary/50 flex items-center justify-center box-glow">
             <Wifi className="w-8 h-8 text-primary" />
           </div>
@@ -76,6 +75,16 @@ export function GameLobby({
               {isHost ? "Player joined your game" : "You joined the game"}
             </p>
           </div>
+
+          {/* Pulsing connection dot */}
+          <div className="flex items-center justify-center gap-2">
+            <span className="relative flex h-2.5 w-2.5">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75" />
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-primary" />
+            </span>
+            <span className="text-xs text-muted-foreground">Live connection</span>
+          </div>
+
           {isHost && (
             <Button onClick={startGame} className="w-full" size="lg">
               Start Game
@@ -97,33 +106,46 @@ export function GameLobby({
   // Hosting - waiting for player
   if (mode === "host" && status === "hosting") {
     return (
-      <div className="min-h-screen bg-hero-gradient flex flex-col items-center justify-center p-6">
-        <div className="w-full max-w-sm space-y-6 text-center">
+      <div className="min-h-screen bg-hero-gradient bg-dot-grid flex flex-col items-center justify-center p-6">
+        <div className="w-full max-w-sm space-y-6 text-center animate-fade-in-up">
           <h2 className="font-display text-2xl font-bold">Share Code</h2>
           <p className="text-muted-foreground">
             Give this code to your friend
           </p>
           
-          <button
-            onClick={copyCode}
-            className={cn(
-              "w-full py-6 rounded-2xl bg-card border-2 border-primary/50",
-              "flex items-center justify-center gap-3",
-              "transition-all duration-200 hover:border-primary box-glow"
-            )}
-          >
-            <span className="font-display text-4xl font-bold tracking-[0.3em] text-primary">
-              {peerId}
-            </span>
-            {copied ? (
-              <Check className="w-6 h-6 text-green-500" />
-            ) : (
-              <Copy className="w-6 h-6 text-muted-foreground" />
-            )}
+          {/* Monospace character boxes */}
+          <button onClick={copyCode} className="w-full flex items-center justify-center gap-3">
+            <div className="flex gap-2">
+              {(peerId || "____").split("").map((char, i) => (
+                <div
+                  key={i}
+                  className={cn(
+                    "w-14 h-16 rounded-xl border-2 border-primary/50",
+                    "bg-card flex items-center justify-center",
+                    "font-display text-3xl font-bold text-primary",
+                    "transition-all duration-200 hover:border-primary",
+                    "box-glow animate-fade-in-up",
+                  )}
+                  style={{ animationDelay: `${i * 80}ms` }}
+                >
+                  {char}
+                </div>
+              ))}
+            </div>
+            <div className="ml-1">
+              {copied ? (
+                <Check className="w-5 h-5 text-success" />
+              ) : (
+                <Copy className="w-5 h-5 text-muted-foreground" />
+              )}
+            </div>
           </button>
 
           <div className="flex items-center gap-2 justify-center text-muted-foreground">
-            <Loader2 className="w-4 h-4 animate-spin" />
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-accent" />
+            </span>
             <span className="text-sm">Waiting for player...</span>
           </div>
 
@@ -138,8 +160,8 @@ export function GameLobby({
   // Join mode
   if (mode === "join") {
     return (
-      <div className="min-h-screen bg-hero-gradient flex flex-col items-center justify-center p-6">
-        <div className="w-full max-w-sm space-y-6">
+      <div className="min-h-screen bg-hero-gradient bg-dot-grid flex flex-col items-center justify-center p-6">
+        <div className="w-full max-w-sm space-y-6 animate-fade-in-up">
           <div className="text-center">
             <h2 className="font-display text-2xl font-bold mb-2">Join Game</h2>
             <p className="text-muted-foreground">Enter your friend's code</p>
@@ -179,7 +201,7 @@ export function GameLobby({
 
   // Mode selection
   return (
-    <div className="min-h-screen bg-hero-gradient flex flex-col">
+    <div className="min-h-screen bg-hero-gradient bg-dot-grid flex flex-col">
       <header className="flex items-center p-4">
         <Button variant="ghost" size="icon" onClick={onBack}>
           <Home className="w-5 h-5" />
@@ -187,7 +209,7 @@ export function GameLobby({
       </header>
 
       <div className="flex-1 flex flex-col items-center justify-center p-6">
-        <div className="w-full max-w-sm space-y-6">
+        <div className="w-full max-w-sm space-y-6 animate-fade-in-up">
           <div className="text-center mb-8">
             <h2 className="font-display text-3xl font-bold text-glow mb-2">{gameName}</h2>
             <p className="text-muted-foreground">How do you want to play?</p>

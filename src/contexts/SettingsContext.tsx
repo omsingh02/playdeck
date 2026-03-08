@@ -1,23 +1,29 @@
-import { createContext, useContext, useState, useCallback, type ReactNode } from "react";
+import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from "react";
 
 interface Settings {
   soundEnabled: boolean;
   hapticEnabled: boolean;
+  themeColor: string;
 }
 
 interface SettingsContextType extends Settings {
   toggleSound: () => void;
   toggleHaptic: () => void;
+  setThemeColor: (color: string) => void;
 }
 
 const STORAGE_KEY = "party-games-settings";
+const DEFAULT_THEME = "180 100% 50%";
 
 function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return { soundEnabled: true, hapticEnabled: true, themeColor: DEFAULT_THEME, ...parsed };
+    }
   } catch {}
-  return { soundEnabled: true, hapticEnabled: true };
+  return { soundEnabled: true, hapticEnabled: true, themeColor: DEFAULT_THEME };
 }
 
 function saveSettings(s: Settings) {
@@ -28,6 +34,15 @@ const SettingsContext = createContext<SettingsContextType | null>(null);
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings>(loadSettings);
+
+  // Apply theme color to CSS variables
+  useEffect(() => {
+    document.documentElement.style.setProperty("--primary", settings.themeColor);
+    document.documentElement.style.setProperty("--ring", settings.themeColor);
+    // Update glow to match
+    const glowValue = `0 0 20px hsl(${settings.themeColor} / 0.4)`;
+    document.documentElement.style.setProperty("--glow-primary", glowValue);
+  }, [settings.themeColor]);
 
   const toggleSound = useCallback(() => {
     setSettings((prev) => {
@@ -45,8 +60,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const setThemeColor = useCallback((color: string) => {
+    setSettings((prev) => {
+      const next = { ...prev, themeColor: color };
+      saveSettings(next);
+      return next;
+    });
+  }, []);
+
   return (
-    <SettingsContext.Provider value={{ ...settings, toggleSound, toggleHaptic }}>
+    <SettingsContext.Provider value={{ ...settings, toggleSound, toggleHaptic, setThemeColor }}>
       {children}
     </SettingsContext.Provider>
   );
