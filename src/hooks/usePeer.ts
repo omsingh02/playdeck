@@ -18,8 +18,17 @@ interface UsePeerReturn {
 const HEARTBEAT_INTERVAL = 3000;
 const HEARTBEAT_TIMEOUT = 10000;
 const CONNECTION_TIMEOUT = 15000;
-const MAX_RECONNECT_ATTEMPTS = 3;
-const RECONNECT_DELAY = 1000;
+const MAX_RECONNECT_ATTEMPTS = 5;
+const BASE_RECONNECT_DELAY = 800;
+const MAX_MESSAGE_QUEUE = 50;
+
+// Internal message types
+interface HeartbeatMsg { __type: "heartbeat" | "heartbeat_ack"; ts: number }
+interface QueuedMessage<T = unknown> { data: T; timestamp: number }
+
+function isInternalMsg(data: unknown): data is HeartbeatMsg {
+  return !!data && typeof data === "object" && "__type" in data;
+}
 
 export function usePeer(onMessage?: (data: unknown) => void): UsePeerReturn {
   const [peerId, setPeerId] = useState<string | null>(null);
@@ -30,30 +39,32 @@ export function usePeer(onMessage?: (data: unknown) => void): UsePeerReturn {
 
   const peerRef = useRef<Peer | null>(null);
   const connectionRef = useRef<DataConnection | null>(null);
-  const heartbeatIntervalRef = useRef<number | null>(null);
-  const lastHeartbeatRef = useRef<number>(Date.now());
+  const heartbeatIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const lastHeartbeatRef = useRef<number>(0);
   const reconnectAttemptsRef = useRef(0);
   const hostIdRef = useRef<string | null>(null);
   const isHostRef = useRef(false);
-  const connectionTimeoutRef = useRef<number | null>(null);
+  const connectionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onMessageRef = useRef(onMessage);
+  const statusRef = useRef<ConnectionStatus>("disconnected");
+  const messageQueueRef = useRef<QueuedMessage[]>([]);
+  const destroyedRef = useRef(false);
 
-  // Keep onMessage ref updated
-  useEffect(() => {
-    onMessageRef.current = onMessage;
-  }, [onMessage]);
+  useEffect(() => { onMessageRef.current = onMessage; }, [onMessage]);
 
-  // Generate a short, readable game code
-  const generateGameCode = useCallback(() => {
-    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    let code = "";
-    for (let i = 0; i < 4; i++) {
-      code += chars[Math.floor(Math.random() * chars.length)];
-    }
-    return code;
+  // Sync status to ref to avoid stale closures
+  const updateStatus = useCallback((s: ConnectionStatus) => {
+    statusRef.current = s;
+    setStatus(s);
   }, []);
 
-  // Clear all timers
+  const generateGameCode = useCallback(() => {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const arr = new Uint8Array(4);
+    crypto.getRandomValues(arr);
+    return Array.from(arr, (b) => chars[b % chars.length]).join("");
+  }, []);
+
   const clearTimers = useCallback(() => {
     if (heartbeatIntervalRef.current) {
       clearInterval(heartbeatIntervalRef.current);
@@ -65,75 +76,134 @@ export function usePeer(onMessage?: (data: unknown) => void): UsePeerReturn {
     }
   }, []);
 
-  // Start heartbeat monitoring
+  // Flush queued messages when connection opens
+  const flushQueue = useCallback(() => {
+    const conn = connectionRef.current;
+    if (!conn?.open || messageQueueRef.current.length === 0) return;
+
+    const now = Date.now();
+    // Drop messages older than 30s
+    const fresh = messageQueueRef.current.filter((m) => now - m.timestamp < 30_000);
+    messageQueueRef.current = [];
+
+    for (const msg of fresh) {
+      try { conn.send(msg.data); } catch { /* will be caught by quality monitor */ }
+    }
+  }, []);
+
   const startHeartbeat = useCallback(() => {
     clearTimers();
     lastHeartbeatRef.current = Date.now();
     setConnectionQuality("good");
 
-    heartbeatIntervalRef.current = window.setInterval(() => {
+    heartbeatIntervalRef.current = setInterval(() => {
       const conn = connectionRef.current;
       if (!conn?.open) return;
 
-      // Send heartbeat
       try {
-        conn.send({ __type: "heartbeat", timestamp: Date.now() });
-      } catch (e) {
-        console.warn("Failed to send heartbeat:", e);
+        conn.send({ __type: "heartbeat", ts: Date.now() } satisfies HeartbeatMsg);
+      } catch {
+        // Swallow — quality check below handles degradation
       }
 
-      // Check if we've received a heartbeat recently
-      const timeSinceLastHeartbeat = Date.now() - lastHeartbeatRef.current;
-      if (timeSinceLastHeartbeat > HEARTBEAT_TIMEOUT) {
-        setConnectionQuality("poor");
-        console.warn("Connection quality degraded - no heartbeat received");
-      } else {
-        setConnectionQuality("good");
-      }
+      const elapsed = Date.now() - lastHeartbeatRef.current;
+      setConnectionQuality(elapsed > HEARTBEAT_TIMEOUT ? "poor" : "good");
     }, HEARTBEAT_INTERVAL);
   }, [clearTimers]);
 
-  // Handle incoming data
   const handleData = useCallback((data: unknown) => {
-    // Handle internal heartbeat messages
-    if (data && typeof data === "object" && "__type" in data) {
-      const msg = data as { __type: string; timestamp?: number };
-      if (msg.__type === "heartbeat") {
-        lastHeartbeatRef.current = Date.now();
-        // Send heartbeat response
+    if (isInternalMsg(data)) {
+      lastHeartbeatRef.current = Date.now();
+      if (data.__type === "heartbeat") {
         try {
-          connectionRef.current?.send({ __type: "heartbeat_ack", timestamp: Date.now() });
-        } catch (e) {
-          // Ignore
-        }
-        return;
+          connectionRef.current?.send({ __type: "heartbeat_ack", ts: Date.now() } satisfies HeartbeatMsg);
+        } catch { /* ignore */ }
       }
-      if (msg.__type === "heartbeat_ack") {
-        lastHeartbeatRef.current = Date.now();
-        return;
-      }
+      return;
     }
-
-    // Handle user messages
     setLastMessage(data);
     onMessageRef.current?.(data);
   }, []);
 
-  // Setup connection handlers
+  // Exponential backoff with jitter
+  const getReconnectDelay = useCallback((attempt: number) => {
+    const exp = BASE_RECONNECT_DELAY * Math.pow(2, Math.min(attempt, 4));
+    return exp + Math.random() * 500;
+  }, []);
+
+  const attemptReconnect = useCallback(() => {
+    if (isHostRef.current || !hostIdRef.current) return;
+    if (reconnectAttemptsRef.current >= MAX_RECONNECT_ATTEMPTS) {
+      updateStatus("disconnected");
+      return;
+    }
+
+    updateStatus("reconnecting");
+    const attempt = reconnectAttemptsRef.current++;
+    const delay = getReconnectDelay(attempt);
+
+    console.log(`Reconnecting (${attempt + 1}/${MAX_RECONNECT_ATTEMPTS}) in ${Math.round(delay)}ms...`);
+
+    setTimeout(() => {
+      const peer = peerRef.current;
+      const hostId = hostIdRef.current;
+      if (!peer || peer.destroyed || !hostId) {
+        updateStatus("disconnected");
+        return;
+      }
+
+      // Ensure peer is connected to signaling server first
+      if (peer.disconnected && !peer.destroyed) {
+        peer.reconnect();
+      }
+
+      // Wait briefly for peer reconnection, then connect to host
+      const tryConnect = () => {
+        if (!peer.open) {
+          if (reconnectAttemptsRef.current < MAX_RECONNECT_ATTEMPTS) {
+            attemptReconnect();
+          } else {
+            updateStatus("disconnected");
+          }
+          return;
+        }
+        const conn = peer.connect(hostId, { reliable: true, serialization: "json" });
+        setupConnection(conn);
+      };
+
+      if (peer.open) {
+        tryConnect();
+      } else {
+        peer.once("open", tryConnect);
+        // Timeout if peer doesn't reopen
+        setTimeout(() => {
+          if (!peer.open && statusRef.current === "reconnecting") {
+            attemptReconnect();
+          }
+        }, 5000);
+      }
+    }, delay);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [getReconnectDelay, updateStatus]);
+
   const setupConnection = useCallback((conn: DataConnection) => {
-    // Clear any existing connection timeout
     if (connectionTimeoutRef.current) {
       clearTimeout(connectionTimeoutRef.current);
       connectionTimeoutRef.current = null;
     }
 
+    // Close previous connection gracefully
+    if (connectionRef.current && connectionRef.current !== conn) {
+      try { connectionRef.current.close(); } catch { /* ignore */ }
+    }
     connectionRef.current = conn;
 
     conn.on("open", () => {
       console.log("Connection established");
-      setStatus("connected");
+      updateStatus("connected");
       reconnectAttemptsRef.current = 0;
       startHeartbeat();
+      flushQueue();
     });
 
     conn.on("data", handleData);
@@ -141,22 +211,16 @@ export function usePeer(onMessage?: (data: unknown) => void): UsePeerReturn {
     conn.on("close", () => {
       console.log("Connection closed");
       clearTimers();
-      connectionRef.current = null;
-      
-      // Attempt reconnection if we're the guest
-      if (!isHostRef.current && hostIdRef.current && reconnectAttemptsRef.current < MAX_RECONNECT_ATTEMPTS) {
-        setStatus("reconnecting");
-        reconnectAttemptsRef.current++;
-        console.log(`Attempting reconnection (${reconnectAttemptsRef.current}/${MAX_RECONNECT_ATTEMPTS})...`);
-        
-        setTimeout(() => {
-          if (peerRef.current?.open && hostIdRef.current) {
-            const newConn = peerRef.current.connect(hostIdRef.current, { reliable: true });
-            setupConnection(newConn);
-          }
-        }, RECONNECT_DELAY * reconnectAttemptsRef.current);
-      } else {
-        setStatus(isHostRef.current ? "hosting" : "disconnected");
+      // Only act if this is still the active connection
+      if (connectionRef.current === conn) {
+        connectionRef.current = null;
+        setConnectionQuality("unknown");
+
+        if (isHostRef.current) {
+          updateStatus("hosting");
+        } else {
+          attemptReconnect();
+        }
       }
     });
 
@@ -164,11 +228,15 @@ export function usePeer(onMessage?: (data: unknown) => void): UsePeerReturn {
       console.error("Connection error:", err);
       setConnectionQuality("poor");
     });
-  }, [startHeartbeat, handleData, clearTimers]);
+  }, [startHeartbeat, handleData, clearTimers, updateStatus, flushQueue, attemptReconnect]);
 
-  // Create and configure peer instance
   const createPeer = useCallback((id?: string): Promise<Peer> => {
     return new Promise((resolve, reject) => {
+      if (destroyedRef.current) {
+        reject(new Error("Hook unmounted"));
+        return;
+      }
+
       const peer = new Peer(id || undefined, {
         debug: 0,
         config: {
@@ -176,6 +244,7 @@ export function usePeer(onMessage?: (data: unknown) => void): UsePeerReturn {
             { urls: "stun:stun.l.google.com:19302" },
             { urls: "stun:stun1.l.google.com:19302" },
             { urls: "stun:stun2.l.google.com:19302" },
+            { urls: "stun:stun3.l.google.com:19302" },
           ],
         },
       });
@@ -185,7 +254,7 @@ export function usePeer(onMessage?: (data: unknown) => void): UsePeerReturn {
         reject(new Error("Peer creation timeout"));
       }, CONNECTION_TIMEOUT);
 
-      peer.on("open", (peerId) => {
+      peer.on("open", () => {
         clearTimeout(timeout);
         resolve(peer);
       });
@@ -197,124 +266,109 @@ export function usePeer(onMessage?: (data: unknown) => void): UsePeerReturn {
     });
   }, []);
 
-  // Host a game
   const hostGame = useCallback(async () => {
-    // Cleanup existing
     clearTimers();
-    if (peerRef.current) {
-      peerRef.current.destroy();
-    }
+    peerRef.current?.destroy();
 
-    setStatus("connecting");
+    updateStatus("connecting");
     setIsHost(true);
     isHostRef.current = true;
     reconnectAttemptsRef.current = 0;
+    messageQueueRef.current = [];
 
-    const tryHost = async (attempts = 0): Promise<void> => {
-      if (attempts >= 5) {
-        console.error("Failed to create host after 5 attempts");
-        setStatus("disconnected");
-        return;
-      }
-
+    for (let attempt = 0; attempt < 5; attempt++) {
       const gameCode = generateGameCode();
-      
       try {
         const peer = await createPeer(gameCode);
-        
+
         peer.on("connection", (conn) => {
           console.log("Guest connected");
           setupConnection(conn);
         });
 
         peer.on("disconnected", () => {
-          console.log("Peer disconnected from server, attempting reconnect...");
-          if (!peer.destroyed) {
-            peer.reconnect();
-          }
+          if (!peer.destroyed) peer.reconnect();
         });
 
         peer.on("error", (err) => {
           console.error("Peer error:", err);
-          if (err.type === "unavailable-id") {
-            tryHost(attempts + 1);
-          }
         });
 
         peerRef.current = peer;
         setPeerId(gameCode);
-        setStatus("hosting");
+        updateStatus("hosting");
+        return;
       } catch (err: unknown) {
-        console.error("Failed to create peer:", err);
-        if (err instanceof Error && err.message.includes("unavailable")) {
-          tryHost(attempts + 1);
-        } else {
-          setStatus("disconnected");
+        const isIdTaken =
+          err instanceof Error &&
+          (err.message.includes("unavailable") || err.message.includes("taken"));
+        if (!isIdTaken) {
+          console.error("Failed to create peer:", err);
+          updateStatus("disconnected");
+          return;
         }
+        // Try next code
       }
-    };
-
-    tryHost();
-  }, [generateGameCode, createPeer, setupConnection, clearTimers]);
-
-  // Join a game
-  const joinGame = useCallback(async (hostId: string) => {
-    // Cleanup existing
-    clearTimers();
-    if (peerRef.current) {
-      peerRef.current.destroy();
     }
 
+    console.error("Failed to create host after 5 attempts");
+    updateStatus("disconnected");
+  }, [generateGameCode, createPeer, setupConnection, clearTimers, updateStatus]);
+
+  const joinGame = useCallback(async (hostId: string) => {
+    clearTimers();
+    peerRef.current?.destroy();
+
     const normalizedHostId = hostId.toUpperCase().trim();
+    if (!normalizedHostId) return;
+
     hostIdRef.current = normalizedHostId;
-    
-    setStatus("connecting");
+    updateStatus("connecting");
     setIsHost(false);
     isHostRef.current = false;
     reconnectAttemptsRef.current = 0;
+    messageQueueRef.current = [];
 
     try {
       const peer = await createPeer();
-      
+
       peer.on("disconnected", () => {
-        console.log("Peer disconnected from server, attempting reconnect...");
-        if (!peer.destroyed) {
-          peer.reconnect();
-        }
+        if (!peer.destroyed) peer.reconnect();
       });
 
       peer.on("error", (err) => {
         console.error("Peer error:", err);
         if (err.type === "peer-unavailable") {
-          setStatus("disconnected");
+          updateStatus("disconnected");
         }
       });
 
       peerRef.current = peer;
       setPeerId(peer.id);
 
-      // Set connection timeout
-      connectionTimeoutRef.current = window.setTimeout(() => {
-        if (status === "connecting") {
+      connectionTimeoutRef.current = setTimeout(() => {
+        if (statusRef.current === "connecting") {
           console.error("Connection timeout");
-          setStatus("disconnected");
+          updateStatus("disconnected");
         }
       }, CONNECTION_TIMEOUT);
 
-      // Connect to host
-      const conn = peer.connect(normalizedHostId, { reliable: true });
+      const conn = peer.connect(normalizedHostId, { reliable: true, serialization: "json" });
       setupConnection(conn);
     } catch (err) {
       console.error("Failed to join:", err);
-      setStatus("disconnected");
+      updateStatus("disconnected");
     }
-  }, [createPeer, setupConnection, clearTimers, status]);
+  }, [createPeer, setupConnection, clearTimers, updateStatus]);
 
-  // Send data with error handling
   const sendData = useCallback(<T,>(data: T) => {
     const conn = connectionRef.current;
     if (!conn?.open) {
-      console.warn("Cannot send data: connection not open");
+      // Queue message for when connection reopens
+      if (messageQueueRef.current.length < MAX_MESSAGE_QUEUE) {
+        messageQueueRef.current.push({ data, timestamp: Date.now() });
+      }
+      console.warn("Cannot send data: connection not open (queued)");
       return;
     }
 
@@ -323,38 +377,43 @@ export function usePeer(onMessage?: (data: unknown) => void): UsePeerReturn {
     } catch (err) {
       console.error("Failed to send data:", err);
       setConnectionQuality("poor");
+      // Queue for retry
+      if (messageQueueRef.current.length < MAX_MESSAGE_QUEUE) {
+        messageQueueRef.current.push({ data, timestamp: Date.now() });
+      }
     }
   }, []);
 
-  // Disconnect and cleanup
   const disconnect = useCallback(() => {
     clearTimers();
-    
+
     if (connectionRef.current) {
-      connectionRef.current.close();
+      try { connectionRef.current.close(); } catch { /* ignore */ }
       connectionRef.current = null;
     }
-    
+
     if (peerRef.current) {
-      peerRef.current.destroy();
+      try { peerRef.current.destroy(); } catch { /* ignore */ }
       peerRef.current = null;
     }
 
     hostIdRef.current = null;
     reconnectAttemptsRef.current = 0;
+    messageQueueRef.current = [];
     setPeerId(null);
-    setStatus("disconnected");
+    updateStatus("disconnected");
     setIsHost(false);
     isHostRef.current = false;
     setConnectionQuality("unknown");
     setLastMessage(null);
-  }, [clearTimers]);
+  }, [clearTimers, updateStatus]);
 
-  // Cleanup on unmount
   useEffect(() => {
+    destroyedRef.current = false;
     return () => {
+      destroyedRef.current = true;
       clearTimers();
-      peerRef.current?.destroy();
+      try { peerRef.current?.destroy(); } catch { /* ignore */ }
     };
   }, [clearTimers]);
 
