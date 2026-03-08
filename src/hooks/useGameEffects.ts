@@ -1,4 +1,5 @@
 import { useCallback, useRef } from "react";
+import { useSettings } from "@/contexts/SettingsContext";
 
 type SoundType = "move" | "win" | "lose" | "draw" | "click" | "error" | "connect";
 
@@ -72,6 +73,7 @@ const HAPTIC_PATTERNS: Record<SoundType, number | number[]> = {
 };
 
 export function useGameEffects(): UseGameEffectsReturn {
+  const { soundEnabled, hapticEnabled } = useSettings();
   const audioContextRef = useRef<AudioContext | null>(null);
 
   // Get or create AudioContext (lazy initialization)
@@ -90,6 +92,7 @@ export function useGameEffects(): UseGameEffectsReturn {
 
   // Play synthesized sound
   const playSound = useCallback((type: SoundType) => {
+    if (!soundEnabled) return;
     try {
       const ctx = getAudioContext();
       const config = SOUND_CONFIGS[type];
@@ -122,10 +125,11 @@ export function useGameEffects(): UseGameEffectsReturn {
       // Silently fail if audio isn't available
       console.warn("Audio playback failed:", e);
     }
-  }, [getAudioContext]);
+  }, [getAudioContext, soundEnabled]);
 
   // Trigger haptic feedback
   const vibrate = useCallback((pattern: number | number[]) => {
+    if (!hapticEnabled) return;
     try {
       if ("vibrate" in navigator) {
         navigator.vibrate(pattern);
@@ -133,7 +137,7 @@ export function useGameEffects(): UseGameEffectsReturn {
     } catch (e) {
       // Silently fail if vibration isn't available
     }
-  }, []);
+  }, [hapticEnabled]);
 
   // Combined sound + haptic helpers
   const playMove = useCallback(() => {
