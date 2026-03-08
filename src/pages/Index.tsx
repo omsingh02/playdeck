@@ -5,12 +5,17 @@ import { TicTacToe } from "@/components/games/TicTacToe";
 import { Battleship } from "@/components/games/Battleship";
 import { ConnectFour } from "@/components/games/ConnectFour";
 import { Reversi } from "@/components/games/Reversi";
-import { Grid3X3, Crosshair, Circle, Disc, Gamepad2, Zap } from "lucide-react";
+import { Checkers } from "@/components/games/Checkers";
+import { Minesweeper } from "@/components/games/Minesweeper";
+import { Snake } from "@/components/games/Snake";
+import { Grid3X3, Crosshair, Circle, Disc, Gamepad2, Zap, Crown, Bomb, Worm } from "lucide-react";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { usePeer } from "@/hooks/usePeer";
 
-type GameType = "lobby" | "tictactoe" | "battleship" | "connectfour" | "reversi";
+type GameType = "lobby" | "tictactoe" | "battleship" | "connectfour" | "reversi" | "checkers" | "minesweeper" | "snake";
 type GameMode = "select" | "lobby" | "local" | "online";
+
+const SINGLE_PLAYER_GAMES: GameType[] = ["minesweeper", "snake"];
 
 const Index = () => {
   const [currentGame, setCurrentGame] = useState<GameType>("lobby");
@@ -27,7 +32,11 @@ const Index = () => {
 
   const handleSelectGame = (game: GameType) => {
     setCurrentGame(game);
-    setGameMode("lobby");
+    if (SINGLE_PLAYER_GAMES.includes(game)) {
+      setGameMode("local");
+    } else {
+      setGameMode("lobby");
+    }
   };
 
   const handleLocalPlay = () => {
@@ -95,6 +104,26 @@ const Index = () => {
       );
     }
 
+    if (currentGame === "checkers") {
+      return (
+        <Checkers
+          onBack={handleBack}
+          isOnline={isOnline}
+          isHost={peer.isHost}
+          sendData={isOnline ? peer.sendData : undefined}
+          lastMessage={peer.lastMessage}
+        />
+      );
+    }
+
+    if (currentGame === "minesweeper") {
+      return <Minesweeper onBack={handleBack} />;
+    }
+
+    if (currentGame === "snake") {
+      return <Snake onBack={handleBack} />;
+    }
+
     return null;
   };
 
@@ -105,6 +134,9 @@ const Index = () => {
       battleship: "Battleship",
       connectfour: "Connect Four",
       reversi: "Reversi",
+      checkers: "Checkers",
+      minesweeper: "Minesweeper",
+      snake: "Snake",
     };
 
     return (
@@ -202,6 +234,39 @@ const Index = () => {
             players="2 Players"
             onClick={() => handleSelectGame("reversi")}
             accentColor="accent"
+          />
+        </div>
+
+        <div className="animate-slide-in-bottom stagger-4">
+          <GameCard
+            title="Checkers"
+            description="Jump & king your way to victory"
+            icon={<Crown className="w-6 h-6" />}
+            players="2 Players"
+            onClick={() => handleSelectGame("checkers")}
+            accentColor="primary"
+          />
+        </div>
+
+        <div className="animate-slide-in-bottom stagger-4">
+          <GameCard
+            title="Minesweeper"
+            description="Clear the minefield"
+            icon={<Bomb className="w-6 h-6" />}
+            players="1 Player"
+            onClick={() => handleSelectGame("minesweeper")}
+            accentColor="accent"
+          />
+        </div>
+
+        <div className="animate-slide-in-bottom stagger-4">
+          <GameCard
+            title="Snake"
+            description="Eat, grow, don't crash"
+            icon={<Worm className="w-6 h-6" />}
+            players="1 Player"
+            onClick={() => handleSelectGame("snake")}
+            accentColor="primary"
           />
         </div>
       </main>
