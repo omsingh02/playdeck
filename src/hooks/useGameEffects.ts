@@ -125,10 +125,11 @@ export function useGameEffects(): UseGameEffectsReturn {
       // Silently fail if audio isn't available
       console.warn("Audio playback failed:", e);
     }
-  }, [getAudioContext]);
+  }, [getAudioContext, soundEnabled]);
 
   // Trigger haptic feedback
   const vibrate = useCallback((pattern: number | number[]) => {
+    if (!hapticEnabled) return;
     try {
       if ("vibrate" in navigator) {
         navigator.vibrate(pattern);
