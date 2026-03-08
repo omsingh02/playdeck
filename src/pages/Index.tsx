@@ -236,6 +236,39 @@ const Index = () => {
             accentColor="accent"
           />
         </div>
+
+        <div className="animate-slide-in-bottom stagger-4">
+          <GameCard
+            title="Checkers"
+            description="Jump & king your way to victory"
+            icon={<Crown className="w-6 h-6" />}
+            players="2 Players"
+            onClick={() => handleSelectGame("checkers")}
+            accentColor="primary"
+          />
+        </div>
+
+        <div className="animate-slide-in-bottom stagger-4">
+          <GameCard
+            title="Minesweeper"
+            description="Clear the minefield"
+            icon={<Bomb className="w-6 h-6" />}
+            players="1 Player"
+            onClick={() => handleSelectGame("minesweeper")}
+            accentColor="accent"
+          />
+        </div>
+
+        <div className="animate-slide-in-bottom stagger-4">
+          <GameCard
+            title="Snake"
+            description="Eat, grow, don't crash"
+            icon={<Worm className="w-6 h-6" />}
+            players="1 Player"
+            onClick={() => handleSelectGame("snake")}
+            accentColor="primary"
+          />
+        </div>
       </main>
 
       {/* Footer */}
