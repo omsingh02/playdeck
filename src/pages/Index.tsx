@@ -2,13 +2,13 @@ import { useState } from "react";
 import { GameCard } from "@/components/GameCard";
 import { GameLobby } from "@/components/GameLobby";
 import { TicTacToe } from "@/components/games/TicTacToe";
-import { Scribble } from "@/components/games/Scribble";
+import { Battleship } from "@/components/games/Battleship";
 import { ConnectFour } from "@/components/games/ConnectFour";
-import { Grid3X3, Pencil, Circle, Gamepad2 } from "lucide-react";
+import { Grid3X3, Crosshair, Circle, Gamepad2 } from "lucide-react";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { usePeer } from "@/hooks/usePeer";
 
-type GameType = "lobby" | "tictactoe" | "scribble" | "connectfour";
+type GameType = "lobby" | "tictactoe" | "battleship" | "connectfour";
 type GameMode = "select" | "lobby" | "local" | "online";
 
 const Index = () => {
@@ -72,8 +72,16 @@ const Index = () => {
       );
     }
 
-    if (currentGame === "scribble") {
-      return <Scribble onBack={handleBack} />;
+    if (currentGame === "battleship") {
+      return (
+        <Battleship
+          onBack={handleBack}
+          isOnline={isOnline}
+          isHost={peer.isHost}
+          sendData={isOnline ? peer.sendData : undefined}
+          lastMessage={peer.lastMessage}
+        />
+      );
     }
 
     return null;
@@ -84,7 +92,7 @@ const Index = () => {
     const gameNames: Record<GameType, string> = {
       lobby: "",
       tictactoe: "Tic Tac Toe",
-      scribble: "Scribble",
+      battleship: "Battleship",
       connectfour: "Connect Four",
     };
 
@@ -152,11 +160,11 @@ const Index = () => {
         />
 
         <GameCard
-          title="Scribble"
-          description="Draw & guess together"
-          icon={<Pencil className="w-6 h-6" />}
-          players="2+ Players"
-          onClick={() => handleSelectGame("scribble")}
+          title="Battleship"
+          description="Sink the enemy fleet"
+          icon={<Crosshair className="w-6 h-6" />}
+          players="2 Players"
+          onClick={() => handleSelectGame("battleship")}
           accentColor="primary"
         />
       </main>
