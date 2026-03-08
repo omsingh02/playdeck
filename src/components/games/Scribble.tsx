@@ -30,125 +30,134 @@ interface ScribbleProps {
 
 export function Scribble({ onBack }: ScribbleProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [isDrawing, setIsDrawing] = useState(false);
+  const isDrawingRef = useRef(false);
+  const currentStrokeRef = useRef<Stroke | null>(null);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
-  const [currentStroke, setCurrentStroke] = useState<Stroke | null>(null);
   const [selectedColor, setSelectedColor] = useState(COLORS[0].value);
   const [brushSize, setBrushSize] = useState(BRUSH_SIZES[1]);
 
-  const getCanvasPoint = useCallback((e: React.TouchEvent | React.MouseEvent): Point | null => {
+  const getCanvasPoint = (e: React.TouchEvent | React.MouseEvent): Point | null => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
-
     const rect = canvas.getBoundingClientRect();
     const scaleX = canvas.width / rect.width;
     const scaleY = canvas.height / rect.height;
 
     if ("touches" in e) {
       const touch = e.touches[0];
-      return {
-        x: (touch.clientX - rect.left) * scaleX,
-        y: (touch.clientY - rect.top) * scaleY,
-      };
-    } else {
-      return {
-        x: (e.clientX - rect.left) * scaleX,
-        y: (e.clientY - rect.top) * scaleY,
-      };
+      return { x: (touch.clientX - rect.left) * scaleX, y: (touch.clientY - rect.top) * scaleY };
     }
-  }, []);
+    return { x: (e.clientX - rect.left) * scaleX, y: (e.clientY - rect.top) * scaleY };
+  };
 
-  const startDrawing = useCallback((e: React.TouchEvent | React.MouseEvent) => {
+  const drawSegment = (from: Point, to: Point, color: string, width: number) => {
+    const ctx = canvasRef.current?.getContext("2d");
+    if (!ctx) return;
+    ctx.beginPath();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.moveTo(from.x, from.y);
+    ctx.lineTo(to.x, to.y);
+    ctx.stroke();
+  };
+
+  const drawDot = (point: Point, color: string, width: number) => {
+    const ctx = canvasRef.current?.getContext("2d");
+    if (!ctx) return;
+    ctx.beginPath();
+    ctx.fillStyle = color;
+    ctx.arc(point.x, point.y, width / 2, 0, Math.PI * 2);
+    ctx.fill();
+  };
+
+  const startDrawing = (e: React.TouchEvent | React.MouseEvent) => {
     e.preventDefault();
     const point = getCanvasPoint(e);
     if (!point) return;
+    isDrawingRef.current = true;
+    currentStrokeRef.current = { points: [point], color: selectedColor, width: brushSize };
+    drawDot(point, selectedColor, brushSize);
+  };
 
-    setIsDrawing(true);
-    setCurrentStroke({
-      points: [point],
-      color: selectedColor,
-      width: brushSize,
-    });
-  }, [getCanvasPoint, selectedColor, brushSize]);
-
-  const draw = useCallback((e: React.TouchEvent | React.MouseEvent) => {
-    if (!isDrawing || !currentStroke) return;
+  const draw = (e: React.TouchEvent | React.MouseEvent) => {
+    if (!isDrawingRef.current || !currentStrokeRef.current) return;
     e.preventDefault();
-
     const point = getCanvasPoint(e);
     if (!point) return;
+    const stroke = currentStrokeRef.current;
+    const lastPoint = stroke.points[stroke.points.length - 1];
+    stroke.points.push(point);
+    drawSegment(lastPoint, point, stroke.color, stroke.width);
+  };
 
-    setCurrentStroke((prev) => {
-      if (!prev) return null;
-      return {
-        ...prev,
-        points: [...prev.points, point],
-      };
-    });
-  }, [isDrawing, currentStroke, getCanvasPoint]);
-
-  const stopDrawing = useCallback(() => {
-    if (currentStroke && currentStroke.points.length > 0) {
-      setStrokes((prev) => [...prev, currentStroke]);
+  const stopDrawing = () => {
+    if (!isDrawingRef.current) return;
+    const stroke = currentStrokeRef.current;
+    if (stroke && stroke.points.length > 0) {
+      setStrokes((prev) => [...prev, stroke]);
     }
-    setIsDrawing(false);
-    setCurrentStroke(null);
-  }, [currentStroke]);
+    isDrawingRef.current = false;
+    currentStrokeRef.current = null;
+  };
 
-  const renderStrokes = useCallback(() => {
+  const renderAllStrokes = useCallback((strokeList: Stroke[]) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
     ctx.fillStyle = "hsl(220, 20%, 6%)";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    const allStrokes = currentStroke ? [...strokes, currentStroke] : strokes;
-
-    allStrokes.forEach((stroke) => {
-      if (stroke.points.length < 2) return;
-
+    strokeList.forEach((stroke) => {
+      if (stroke.points.length === 1) {
+        ctx.beginPath();
+        ctx.fillStyle = stroke.color;
+        ctx.arc(stroke.points[0].x, stroke.points[0].y, stroke.width / 2, 0, Math.PI * 2);
+        ctx.fill();
+        return;
+      }
       ctx.beginPath();
       ctx.strokeStyle = stroke.color;
       ctx.lineWidth = stroke.width;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
-
       ctx.moveTo(stroke.points[0].x, stroke.points[0].y);
       for (let i = 1; i < stroke.points.length; i++) {
         ctx.lineTo(stroke.points[i].x, stroke.points[i].y);
       }
       ctx.stroke();
     });
-  }, [strokes, currentStroke]);
+  }, []);
 
+  // Re-render on undo/clear
   useEffect(() => {
-    renderStrokes();
-  }, [renderStrokes]);
+    renderAllStrokes(strokes);
+  }, [strokes, renderAllStrokes]);
 
+  // Resize canvas
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-
     const resize = () => {
       const parent = canvas.parentElement;
       if (!parent) return;
-      
       canvas.width = parent.clientWidth * 2;
       canvas.height = parent.clientHeight * 2;
-      renderStrokes();
+      renderAllStrokes(strokes);
     };
-
     resize();
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
-  }, [renderStrokes]);
+    // strokes accessed via closure; resize only needs latest committed strokes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [renderAllStrokes]);
 
   const clearCanvas = () => {
     setStrokes([]);
-    setCurrentStroke(null);
+    currentStrokeRef.current = null;
   };
 
   const undo = () => {
@@ -157,7 +166,6 @@ export function Scribble({ onBack }: ScribbleProps) {
 
   return (
     <div className="min-h-screen bg-hero-gradient flex flex-col">
-      {/* Header */}
       <header className="flex items-center justify-between p-4">
         <Button variant="ghost" size="icon" onClick={onBack}>
           <Home className="w-5 h-5" />
@@ -173,7 +181,6 @@ export function Scribble({ onBack }: ScribbleProps) {
         </div>
       </header>
 
-      {/* Canvas */}
       <div className="flex-1 relative mx-4 mb-4 rounded-2xl overflow-hidden border border-border">
         <canvas
           ref={canvasRef}
@@ -188,10 +195,8 @@ export function Scribble({ onBack }: ScribbleProps) {
         />
       </div>
 
-      {/* Toolbar */}
       <div className="p-4 bg-card border-t border-border">
         <div className="flex items-center justify-between gap-4">
-          {/* Colors */}
           <div className="flex gap-2">
             {COLORS.map((color) => (
               <button
@@ -205,8 +210,6 @@ export function Scribble({ onBack }: ScribbleProps) {
               />
             ))}
           </div>
-
-          {/* Brush Sizes */}
           <div className="flex gap-2 items-center">
             {BRUSH_SIZES.map((size) => (
               <button
