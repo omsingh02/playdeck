@@ -8,14 +8,31 @@ import { Reversi } from "@/components/games/Reversi";
 import { Checkers } from "@/components/games/Checkers";
 import { Minesweeper } from "@/components/games/Minesweeper";
 import { Snake } from "@/components/games/Snake";
-import { Grid3X3, Crosshair, Circle, Disc, Gamepad2, Zap, Crown, Bomb, Worm } from "lucide-react";
+import { SimonSays } from "@/components/games/SimonSays";
+import { WhackAMole } from "@/components/games/WhackAMole";
+import { DotsAndBoxes } from "@/components/games/DotsAndBoxes";
+import { Grid3X3, Crosshair, Circle, Disc, Gamepad2, Zap, Crown, Bomb, Worm, Brain, Target, Grid2X2 } from "lucide-react";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { usePeer } from "@/hooks/usePeer";
 
-type GameType = "lobby" | "tictactoe" | "battleship" | "connectfour" | "reversi" | "checkers" | "minesweeper" | "snake";
+type GameType = "lobby" | "tictactoe" | "battleship" | "connectfour" | "reversi" | "checkers" | "minesweeper" | "snake" | "simon" | "whackamole" | "dotsandboxes";
 type GameMode = "select" | "lobby" | "local" | "online";
 
-const SINGLE_PLAYER_GAMES: GameType[] = ["minesweeper", "snake"];
+const SINGLE_PLAYER_GAMES: GameType[] = ["minesweeper", "snake", "simon", "whackamole"];
+
+const GAME_NAMES: Record<GameType, string> = {
+  lobby: "",
+  tictactoe: "Tic Tac Toe",
+  battleship: "Battleship",
+  connectfour: "Connect Four",
+  reversi: "Reversi",
+  checkers: "Checkers",
+  minesweeper: "Minesweeper",
+  snake: "Snake",
+  simon: "Simon Says",
+  whackamole: "Whack-a-Mole",
+  dotsandboxes: "Dots & Boxes",
+};
 
 const Index = () => {
   const [currentGame, setCurrentGame] = useState<GameType>("lobby");
@@ -39,14 +56,6 @@ const Index = () => {
     }
   };
 
-  const handleLocalPlay = () => {
-    setGameMode("local");
-  };
-
-  const handleOnlineStart = () => {
-    setGameMode("online");
-  };
-
   const handleBack = () => {
     peer.disconnect();
     setCurrentGame("lobby");
@@ -55,96 +64,36 @@ const Index = () => {
 
   const renderGame = () => {
     const isOnline = gameMode === "online";
+    const commonProps = {
+      onBack: handleBack,
+      isOnline,
+      isHost: peer.isHost,
+      sendData: isOnline ? peer.sendData : undefined,
+      lastMessage: peer.lastMessage,
+    };
 
-    if (currentGame === "tictactoe") {
-      return (
-        <TicTacToe 
-          onBack={handleBack} 
-          isOnline={isOnline}
-          isHost={peer.isHost}
-          sendData={isOnline ? peer.sendData : undefined}
-          lastMessage={peer.lastMessage}
-        />
-      );
+    switch (currentGame) {
+      case "tictactoe": return <TicTacToe {...commonProps} />;
+      case "connectfour": return <ConnectFour {...commonProps} />;
+      case "battleship": return <Battleship {...commonProps} />;
+      case "reversi": return <Reversi {...commonProps} />;
+      case "checkers": return <Checkers {...commonProps} />;
+      case "dotsandboxes": return <DotsAndBoxes {...commonProps} />;
+      case "minesweeper": return <Minesweeper onBack={handleBack} />;
+      case "snake": return <Snake onBack={handleBack} />;
+      case "simon": return <SimonSays onBack={handleBack} />;
+      case "whackamole": return <WhackAMole onBack={handleBack} />;
+      default: return null;
     }
-
-    if (currentGame === "connectfour") {
-      return (
-        <ConnectFour 
-          onBack={handleBack}
-          isOnline={isOnline}
-          isHost={peer.isHost}
-          sendData={isOnline ? peer.sendData : undefined}
-          lastMessage={peer.lastMessage}
-        />
-      );
-    }
-
-    if (currentGame === "battleship") {
-      return (
-        <Battleship
-          onBack={handleBack}
-          isOnline={isOnline}
-          isHost={peer.isHost}
-          sendData={isOnline ? peer.sendData : undefined}
-          lastMessage={peer.lastMessage}
-        />
-      );
-    }
-
-    if (currentGame === "reversi") {
-      return (
-        <Reversi
-          onBack={handleBack}
-          isOnline={isOnline}
-          isHost={peer.isHost}
-          sendData={isOnline ? peer.sendData : undefined}
-          lastMessage={peer.lastMessage}
-        />
-      );
-    }
-
-    if (currentGame === "checkers") {
-      return (
-        <Checkers
-          onBack={handleBack}
-          isOnline={isOnline}
-          isHost={peer.isHost}
-          sendData={isOnline ? peer.sendData : undefined}
-          lastMessage={peer.lastMessage}
-        />
-      );
-    }
-
-    if (currentGame === "minesweeper") {
-      return <Minesweeper onBack={handleBack} />;
-    }
-
-    if (currentGame === "snake") {
-      return <Snake onBack={handleBack} />;
-    }
-
-    return null;
   };
 
   if (gameMode === "lobby" && currentGame !== "lobby") {
-    const gameNames: Record<GameType, string> = {
-      lobby: "",
-      tictactoe: "Tic Tac Toe",
-      battleship: "Battleship",
-      connectfour: "Connect Four",
-      reversi: "Reversi",
-      checkers: "Checkers",
-      minesweeper: "Minesweeper",
-      snake: "Snake",
-    };
-
     return (
       <GameLobby
-        gameName={gameNames[currentGame]}
+        gameName={GAME_NAMES[currentGame]}
         onBack={handleBack}
-        onLocalPlay={handleLocalPlay}
-        onGameStart={handleOnlineStart}
+        onLocalPlay={() => setGameMode("local")}
+        onGameStart={() => setGameMode("online")}
         peerId={peer.peerId}
         status={peer.status}
         isHost={peer.isHost}
@@ -160,14 +109,11 @@ const Index = () => {
     return renderGame();
   }
 
-  // Main lobby
   return (
     <div className="min-h-screen bg-hero-gradient bg-dot-grid relative overflow-hidden">
-      {/* Ambient glow orbs */}
       <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] rounded-full bg-primary/5 blur-[100px] pointer-events-none" />
       <div className="absolute bottom-[-20%] right-[-10%] w-[40%] h-[40%] rounded-full bg-accent/5 blur-[100px] pointer-events-none" />
 
-      {/* Header */}
       <header className="relative z-10 p-6 pt-10">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-3">
@@ -175,9 +121,7 @@ const Index = () => {
               <Gamepad2 className="w-5 h-5 text-primary" />
             </div>
             <div>
-              <h1 className="font-display font-bold text-2xl text-glow">
-                Party Games
-              </h1>
+              <h1 className="font-display font-bold text-2xl text-glow">Party Games</h1>
               <p className="text-xs text-muted-foreground flex items-center gap-1">
                 <Zap className="w-3 h-3 text-primary" />
                 Peer-to-peer multiplayer
@@ -188,90 +132,35 @@ const Index = () => {
         </div>
       </header>
 
-      {/* Games List */}
       <main className="relative z-10 px-4 pb-8 space-y-3">
         <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground/70 px-1 mb-1">
           Choose a game
         </p>
-        <div className="animate-slide-in-bottom stagger-1">
-          <GameCard
-            title="Tic Tac Toe"
-            description="Classic X's and O's"
-            icon={<Grid3X3 className="w-6 h-6" />}
-            players="2 Players"
-            onClick={() => handleSelectGame("tictactoe")}
-            accentColor="primary"
-          />
-        </div>
-        
-        <div className="animate-slide-in-bottom stagger-2">
-          <GameCard
-            title="Connect Four"
-            description="Drop discs to connect"
-            icon={<Circle className="w-6 h-6" />}
-            players="2 Players"
-            onClick={() => handleSelectGame("connectfour")}
-            accentColor="accent"
-          />
-        </div>
-
-        <div className="animate-slide-in-bottom stagger-3">
-          <GameCard
-            title="Battleship"
-            description="Sink the enemy fleet"
-            icon={<Crosshair className="w-6 h-6" />}
-            players="2 Players"
-            onClick={() => handleSelectGame("battleship")}
-            accentColor="primary"
-          />
-        </div>
-
-        <div className="animate-slide-in-bottom stagger-4">
-          <GameCard
-            title="Reversi"
-            description="Flip & conquer the board"
-            icon={<Disc className="w-6 h-6" />}
-            players="2 Players"
-            onClick={() => handleSelectGame("reversi")}
-            accentColor="accent"
-          />
-        </div>
-
-        <div className="animate-slide-in-bottom stagger-4">
-          <GameCard
-            title="Checkers"
-            description="Jump & king your way to victory"
-            icon={<Crown className="w-6 h-6" />}
-            players="2 Players"
-            onClick={() => handleSelectGame("checkers")}
-            accentColor="primary"
-          />
-        </div>
-
-        <div className="animate-slide-in-bottom stagger-4">
-          <GameCard
-            title="Minesweeper"
-            description="Clear the minefield"
-            icon={<Bomb className="w-6 h-6" />}
-            players="1 Player"
-            onClick={() => handleSelectGame("minesweeper")}
-            accentColor="accent"
-          />
-        </div>
-
-        <div className="animate-slide-in-bottom stagger-4">
-          <GameCard
-            title="Snake"
-            description="Eat, grow, don't crash"
-            icon={<Worm className="w-6 h-6" />}
-            players="1 Player"
-            onClick={() => handleSelectGame("snake")}
-            accentColor="primary"
-          />
-        </div>
+        {[
+          { id: "tictactoe" as GameType, title: "Tic Tac Toe", desc: "Classic X's and O's", icon: <Grid3X3 className="w-6 h-6" />, players: "2 Players", color: "primary" as const },
+          { id: "connectfour" as GameType, title: "Connect Four", desc: "Drop discs to connect", icon: <Circle className="w-6 h-6" />, players: "2 Players", color: "accent" as const },
+          { id: "battleship" as GameType, title: "Battleship", desc: "Sink the enemy fleet", icon: <Crosshair className="w-6 h-6" />, players: "2 Players", color: "primary" as const },
+          { id: "reversi" as GameType, title: "Reversi", desc: "Flip & conquer the board", icon: <Disc className="w-6 h-6" />, players: "2 Players", color: "accent" as const },
+          { id: "checkers" as GameType, title: "Checkers", desc: "Jump & king your way to victory", icon: <Crown className="w-6 h-6" />, players: "2 Players", color: "primary" as const },
+          { id: "dotsandboxes" as GameType, title: "Dots & Boxes", desc: "Connect dots, claim boxes", icon: <Grid2X2 className="w-6 h-6" />, players: "2 Players", color: "accent" as const },
+          { id: "minesweeper" as GameType, title: "Minesweeper", desc: "Clear the minefield", icon: <Bomb className="w-6 h-6" />, players: "1 Player", color: "primary" as const },
+          { id: "snake" as GameType, title: "Snake", desc: "Eat, grow, don't crash", icon: <Worm className="w-6 h-6" />, players: "1 Player", color: "accent" as const },
+          { id: "simon" as GameType, title: "Simon Says", desc: "Test your memory", icon: <Brain className="w-6 h-6" />, players: "1 Player", color: "primary" as const },
+          { id: "whackamole" as GameType, title: "Whack-a-Mole", desc: "Tap the moles!", icon: <Target className="w-6 h-6" />, players: "1 Player", color: "accent" as const },
+        ].map((game, i) => (
+          <div key={game.id} className={`animate-slide-in-bottom stagger-${Math.min(i + 1, 4)}`}>
+            <GameCard
+              title={game.title}
+              description={game.desc}
+              icon={game.icon}
+              players={game.players}
+              onClick={() => handleSelectGame(game.id)}
+              accentColor={game.color}
+            />
+          </div>
+        ))}
       </main>
 
-      {/* Footer */}
       <footer className="fixed bottom-0 left-0 right-0 p-4 text-center z-10">
         <p className="text-[10px] text-muted-foreground/40 font-mono tracking-wider">
           P2P • NO SERVER • ZERO LATENCY
