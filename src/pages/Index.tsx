@@ -83,6 +83,18 @@ const Index = () => {
       );
     }
 
+    if (currentGame === "reversi") {
+      return (
+        <Reversi
+          onBack={handleBack}
+          isOnline={isOnline}
+          isHost={peer.isHost}
+          sendData={isOnline ? peer.sendData : undefined}
+          lastMessage={peer.lastMessage}
+        />
+      );
+    }
+
     return null;
   };
 
