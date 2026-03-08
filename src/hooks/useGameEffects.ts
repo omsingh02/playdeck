@@ -92,6 +92,7 @@ export function useGameEffects(): UseGameEffectsReturn {
 
   // Play synthesized sound
   const playSound = useCallback((type: SoundType) => {
+    if (!soundEnabled) return;
     try {
       const ctx = getAudioContext();
       const config = SOUND_CONFIGS[type];
