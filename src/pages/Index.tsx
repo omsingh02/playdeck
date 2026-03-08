@@ -4,11 +4,12 @@ import { GameLobby } from "@/components/GameLobby";
 import { TicTacToe } from "@/components/games/TicTacToe";
 import { Battleship } from "@/components/games/Battleship";
 import { ConnectFour } from "@/components/games/ConnectFour";
-import { Grid3X3, Crosshair, Circle, Gamepad2, Zap } from "lucide-react";
+import { Reversi } from "@/components/games/Reversi";
+import { Grid3X3, Crosshair, Circle, Disc, Gamepad2, Zap } from "lucide-react";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { usePeer } from "@/hooks/usePeer";
 
-type GameType = "lobby" | "tictactoe" | "battleship" | "connectfour";
+type GameType = "lobby" | "tictactoe" | "battleship" | "connectfour" | "reversi";
 type GameMode = "select" | "lobby" | "local" | "online";
 
 const Index = () => {
@@ -82,6 +83,18 @@ const Index = () => {
       );
     }
 
+    if (currentGame === "reversi") {
+      return (
+        <Reversi
+          onBack={handleBack}
+          isOnline={isOnline}
+          isHost={peer.isHost}
+          sendData={isOnline ? peer.sendData : undefined}
+          lastMessage={peer.lastMessage}
+        />
+      );
+    }
+
     return null;
   };
 
@@ -91,6 +104,7 @@ const Index = () => {
       tictactoe: "Tic Tac Toe",
       battleship: "Battleship",
       connectfour: "Connect Four",
+      reversi: "Reversi",
     };
 
     return (
@@ -177,6 +191,17 @@ const Index = () => {
             players="2 Players"
             onClick={() => handleSelectGame("battleship")}
             accentColor="primary"
+          />
+        </div>
+
+        <div className="animate-slide-in-bottom stagger-4">
+          <GameCard
+            title="Reversi"
+            description="Flip & conquer the board"
+            icon={<Disc className="w-6 h-6" />}
+            players="2 Players"
+            onClick={() => handleSelectGame("reversi")}
+            accentColor="accent"
           />
         </div>
       </main>
