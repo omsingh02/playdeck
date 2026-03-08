@@ -411,19 +411,24 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
     isHovered: boolean,
     showShips: boolean
   ) => {
-    const base = "w-full aspect-square rounded-sm transition-all duration-150 border";
-    let cellClass = "border-border/30 bg-muted/20";
+    const base = "w-full aspect-square rounded-[3px] transition-all duration-150 border relative";
+    let cellClass = "border-border/20 bg-secondary/40";
+    let inner: React.ReactNode = null;
 
     if (isHovered) {
-      cellClass = "border-primary bg-primary/30";
+      cellClass = "border-primary bg-primary/30 shadow-[0_0_6px_hsl(var(--primary)/0.4)]";
     } else if (cellState === "sunk") {
-      cellClass = "border-destructive bg-destructive/60";
+      cellClass = "border-destructive bg-destructive/50 shadow-[inset_0_0_8px_hsl(var(--destructive)/0.5)]";
+      inner = <span className="absolute inset-0 flex items-center justify-center text-destructive-foreground font-bold text-[0.5rem] leading-none">✕</span>;
     } else if (cellState === "hit") {
-      cellClass = "border-destructive bg-destructive/40";
+      cellClass = "border-destructive/70 bg-destructive/30";
+      inner = <span className="absolute inset-0 flex items-center justify-center"><span className="w-[40%] h-[40%] rounded-full bg-destructive animate-pulse" /></span>;
     } else if (cellState === "miss") {
-      cellClass = "border-muted-foreground/30 bg-muted/40";
+      cellClass = "border-muted-foreground/20 bg-muted/30";
+      inner = <span className="absolute inset-0 flex items-center justify-center"><span className="w-[25%] h-[25%] rounded-full bg-muted-foreground/40" /></span>;
     } else if (cellState === "ship" && showShips) {
-      cellClass = "border-primary/50 bg-primary/25";
+      cellClass = "border-primary/40 bg-primary/20";
+      inner = <span className="absolute inset-[15%] rounded-[2px] bg-primary/30" />;
     }
 
     return (
@@ -432,7 +437,9 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
         className={cn(base, cellClass, "hover:brightness-125 active:scale-95")}
         onClick={() => onClick(row, col)}
         onMouseEnter={() => phase === "setup" && handleHover(row, col)}
-      />
+      >
+        {inner}
+      </button>
     );
   };
 
