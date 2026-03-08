@@ -2,13 +2,13 @@ import { useState } from "react";
 import { GameCard } from "@/components/GameCard";
 import { GameLobby } from "@/components/GameLobby";
 import { TicTacToe } from "@/components/games/TicTacToe";
-import { Scribble } from "@/components/games/Scribble";
+import { Battleship } from "@/components/games/Battleship";
 import { ConnectFour } from "@/components/games/ConnectFour";
-import { Grid3X3, Pencil, Circle, Gamepad2 } from "lucide-react";
+import { Grid3X3, Crosshair, Circle, Gamepad2 } from "lucide-react";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { usePeer } from "@/hooks/usePeer";
 
-type GameType = "lobby" | "tictactoe" | "scribble" | "connectfour";
+type GameType = "lobby" | "tictactoe" | "battleship" | "connectfour";
 type GameMode = "select" | "lobby" | "local" | "online";
 
 const Index = () => {
