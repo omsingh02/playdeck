@@ -137,7 +137,7 @@ export function useGameEffects(): UseGameEffectsReturn {
     } catch (e) {
       // Silently fail if vibration isn't available
     }
-  }, []);
+  }, [hapticEnabled]);
 
   // Combined sound + haptic helpers
   const playMove = useCallback(() => {

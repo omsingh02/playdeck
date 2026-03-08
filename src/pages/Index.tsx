@@ -115,13 +115,16 @@ const Index = () => {
     <div className="min-h-screen bg-hero-gradient">
       {/* Header */}
       <header className="p-6 pt-10">
-        <div className="flex items-center gap-3 mb-2">
-          <div className="w-10 h-10 rounded-xl bg-game-gradient border border-primary/30 flex items-center justify-center animate-float">
-            <Gamepad2 className="w-5 h-5 text-primary" />
+        <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-game-gradient border border-primary/30 flex items-center justify-center animate-float">
+              <Gamepad2 className="w-5 h-5 text-primary" />
+            </div>
+            <h1 className="font-display font-bold text-2xl text-glow">
+              Party Games
+            </h1>
           </div>
-          <h1 className="font-display font-bold text-2xl text-glow">
-            Party Games
-          </h1>
+          <SettingsDrawer />
         </div>
         <p className="text-muted-foreground">
           Play with friends via peer-to-peer
