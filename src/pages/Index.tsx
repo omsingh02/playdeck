@@ -104,6 +104,7 @@ const Index = () => {
       tictactoe: "Tic Tac Toe",
       battleship: "Battleship",
       connectfour: "Connect Four",
+      reversi: "Reversi",
     };
 
     return (
