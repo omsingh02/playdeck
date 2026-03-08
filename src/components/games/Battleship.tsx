@@ -83,6 +83,7 @@ const COL_LABELS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
 
 export function Battleship({ onBack, isOnline = false, isHost = false, sendData, lastMessage }: BattleshipProps) {
   const { playMove, playWin, playLose, playError, playClick } = useGameEffects();
+  useAmbientMusic(true);
 
   const [myGrid, setMyGrid] = useState<CellState[][]>(createEmptyGrid());
   const [enemyGrid, setEnemyGrid] = useState<CellState[][]>(createEmptyGrid());
