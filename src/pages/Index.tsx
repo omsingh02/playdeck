@@ -32,7 +32,11 @@ const Index = () => {
 
   const handleSelectGame = (game: GameType) => {
     setCurrentGame(game);
-    setGameMode("lobby");
+    if (SINGLE_PLAYER_GAMES.includes(game)) {
+      setGameMode("local");
+    } else {
+      setGameMode("lobby");
+    }
   };
 
   const handleLocalPlay = () => {
