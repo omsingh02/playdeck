@@ -92,7 +92,7 @@ const Index = () => {
     const gameNames: Record<GameType, string> = {
       lobby: "",
       tictactoe: "Tic Tac Toe",
-      scribble: "Scribble",
+      battleship: "Battleship",
       connectfour: "Connect Four",
     };
 
