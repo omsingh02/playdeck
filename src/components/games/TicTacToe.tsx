@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { RotateCcw, Home, Trophy } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
+import { useAmbientMusic } from "@/hooks/useAmbientMusic";
 
 type Player = "X" | "O" | null;
 type Board = Player[];
@@ -33,6 +34,7 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, l
   const [winningLine, setWinningLine] = useState<number[] | null>(null);
   const [scores, setScores] = useState({ X: 0, O: 0, draws: 0 });
   const { playMove, playWin, playLose, playDraw, playClick } = useGameEffects();
+  useAmbientMusic(true);
   const prevWinnerRef = useRef<Player>(null);
 
   const mySymbol: "X" | "O" = isOnline ? (isHost ? "X" : "O") : currentPlayer;

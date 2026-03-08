@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { RotateCcw, Home, Trophy } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
+import { useAmbientMusic } from "@/hooks/useAmbientMusic";
 
 type Player = 1 | 2 | null;
 type Board = Player[][];
@@ -35,6 +36,7 @@ export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData,
   const [hoverColumn, setHoverColumn] = useState<number | null>(null);
   const [scores, setScores] = useState({ 1: 0, 2: 0, draws: 0 });
   const { playMove, playWin, playLose, playDraw, playClick } = useGameEffects();
+  useAmbientMusic(true);
   const prevWinnerRef = useRef<Player>(null);
 
   const myPlayer: 1 | 2 = isOnline ? (isHost ? 1 : 2) : currentPlayer;

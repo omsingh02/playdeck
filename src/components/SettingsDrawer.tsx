@@ -1,4 +1,4 @@
-import { Settings, Volume2, VolumeX, Smartphone } from "lucide-react";
+import { Settings, Volume2, VolumeX, Smartphone, Music } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -23,7 +23,7 @@ const THEME_COLORS = [
 ] as const;
 
 export function SettingsDrawer() {
-  const { soundEnabled, hapticEnabled, toggleSound, toggleHaptic, themeColor, setThemeColor } = useSettings();
+  const { soundEnabled, hapticEnabled, musicEnabled, toggleSound, toggleHaptic, toggleMusic, themeColor, setThemeColor } = useSettings();
 
   return (
     <Drawer>
@@ -52,10 +52,24 @@ export function SettingsDrawer() {
             <Switch id="sound-toggle" checked={soundEnabled} onCheckedChange={toggleSound} />
           </div>
 
+          {/* Music */}
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <Music className={cn("w-5 h-5", musicEnabled ? "text-primary" : "text-muted-foreground")} />
+              <div>
+                <Label htmlFor="music-toggle" className="text-foreground cursor-pointer">
+                  Ambient Music
+                </Label>
+                <p className="text-[10px] text-muted-foreground">Plays during gameplay</p>
+              </div>
+            </div>
+            <Switch id="music-toggle" checked={musicEnabled} onCheckedChange={toggleMusic} />
+          </div>
+
           {/* Haptic */}
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <Smartphone className={`w-5 h-5 ${hapticEnabled ? "text-primary" : "text-muted-foreground"}`} />
+              <Smartphone className={cn("w-5 h-5", hapticEnabled ? "text-primary" : "text-muted-foreground")} />
               <Label htmlFor="haptic-toggle" className="text-foreground cursor-pointer">
                 Haptic Feedback
               </Label>

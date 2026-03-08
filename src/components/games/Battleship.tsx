@@ -4,6 +4,7 @@ import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 import { Home, RotateCw, Eye, EyeOff, Ship, Anchor } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
+import { useAmbientMusic } from "@/hooks/useAmbientMusic";
 
 // Ship definitions
 const SHIPS = [
@@ -82,6 +83,7 @@ const COL_LABELS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
 
 export function Battleship({ onBack, isOnline = false, isHost = false, sendData, lastMessage }: BattleshipProps) {
   const { playMove, playWin, playLose, playError, playClick } = useGameEffects();
+  useAmbientMusic(true);
 
   const [myGrid, setMyGrid] = useState<CellState[][]>(createEmptyGrid());
   const [enemyGrid, setEnemyGrid] = useState<CellState[][]>(createEmptyGrid());
