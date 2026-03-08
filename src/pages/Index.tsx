@@ -104,6 +104,26 @@ const Index = () => {
       );
     }
 
+    if (currentGame === "checkers") {
+      return (
+        <Checkers
+          onBack={handleBack}
+          isOnline={isOnline}
+          isHost={peer.isHost}
+          sendData={isOnline ? peer.sendData : undefined}
+          lastMessage={peer.lastMessage}
+        />
+      );
+    }
+
+    if (currentGame === "minesweeper") {
+      return <Minesweeper onBack={handleBack} />;
+    }
+
+    if (currentGame === "snake") {
+      return <Snake onBack={handleBack} />;
+    }
+
     return null;
   };
 
