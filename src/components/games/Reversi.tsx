@@ -92,7 +92,7 @@ export function Reversi({ onBack, isOnline = false, isHost = true, sendData, las
   const [lastFlipped, setLastFlipped] = useState<Set<string>>(new Set());
   const [scores, setScores] = useState({ 1: 0, 2: 0, draws: 0 });
   const { playMove, playWin, playLose, playDraw, playClick } = useGameEffects();
-  useAmbientMusic(true);
+  useAmbientMusic(true, "strategic");
   const boardRef = useRef(board);
   const currentPlayerRef = useRef(currentPlayer);
   const gameOverRef = useRef(gameOver);
