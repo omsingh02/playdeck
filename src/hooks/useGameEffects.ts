@@ -73,6 +73,7 @@ const HAPTIC_PATTERNS: Record<SoundType, number | number[]> = {
 };
 
 export function useGameEffects(): UseGameEffectsReturn {
+  const { soundEnabled, hapticEnabled } = useSettings();
   const audioContextRef = useRef<AudioContext | null>(null);
 
   // Get or create AudioContext (lazy initialization)
