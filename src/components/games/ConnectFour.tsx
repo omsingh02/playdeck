@@ -1,8 +1,9 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { RotateCcw, Home } from "lucide-react";
+import { RotateCcw, Home, Trophy } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
+
 type Player = 1 | 2 | null;
 type Board = Player[][];
 
@@ -32,23 +33,20 @@ export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData,
   const [winner, setWinner] = useState<Player>(null);
   const [winningCells, setWinningCells] = useState<[number, number][]>([]);
   const [hoverColumn, setHoverColumn] = useState<number | null>(null);
+  const [scores, setScores] = useState({ 1: 0, 2: 0, draws: 0 });
   const { playMove, playWin, playLose, playDraw, playClick } = useGameEffects();
   const prevWinnerRef = useRef<Player>(null);
-  // In online mode: Host is Player 1, Guest is Player 2
+
   const myPlayer: 1 | 2 = isOnline ? (isHost ? 1 : 2) : currentPlayer;
   const isMyTurn = !isOnline || currentPlayer === myPlayer;
 
   const checkWinner = useCallback((board: Board, row: number, col: number, player: Player): [number, number][] | null => {
     const directions = [
-      [0, 1],   // Horizontal
-      [1, 0],   // Vertical
-      [1, 1],   // Diagonal down-right
-      [1, -1],  // Diagonal down-left
+      [0, 1], [1, 0], [1, 1], [1, -1],
     ];
 
     for (const [dr, dc] of directions) {
       const cells: [number, number][] = [[row, col]];
-      
       for (let i = 1; i < 4; i++) {
         const r = row + dr * i;
         const c = col + dc * i;
@@ -56,7 +54,6 @@ export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData,
           cells.push([r, c]);
         } else break;
       }
-      
       for (let i = 1; i < 4; i++) {
         const r = row - dr * i;
         const c = col - dc * i;
@@ -64,30 +61,24 @@ export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData,
           cells.push([r, c]);
         } else break;
       }
-
       if (cells.length >= 4) return cells;
     }
 
     return null;
   }, []);
 
-  // Handle incoming messages
   useEffect(() => {
     if (!isOnline || !lastMessage) return;
-    
     const msg = lastMessage as GameMessage;
-    
     if (msg.type === "move" && msg.col !== undefined && msg.row !== undefined && msg.player) {
       setBoard((prev) => {
         const newBoard = prev.map((r) => [...r]);
         newBoard[msg.row!][msg.col!] = msg.player!;
-        
         const winCells = checkWinner(newBoard, msg.row!, msg.col!, msg.player!);
         if (winCells) {
           setWinner(msg.player!);
           setWinningCells(winCells);
         }
-        
         return newBoard;
       });
       setCurrentPlayer((prev) => (prev === 1 ? 2 : 1));
@@ -108,21 +99,15 @@ export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData,
 
   const handleColumnClick = (col: number) => {
     if (winner || (isOnline && !isMyTurn)) return;
-
     const row = getLowestEmptyRow(col);
     if (row === -1) return;
-
     playMove();
-    
     const newBoard = board.map((r) => [...r]);
     newBoard[row][col] = currentPlayer;
     setBoard(newBoard);
-
-    // Send move to peer
     if (isOnline && sendData) {
       sendData({ type: "move", col, row, player: currentPlayer });
     }
-
     const winCells = checkWinner(newBoard, row, col, currentPlayer);
     if (winCells) {
       setWinner(currentPlayer);
@@ -131,17 +116,19 @@ export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData,
       setCurrentPlayer(currentPlayer === 1 ? 2 : 1);
     }
   };
+
   const isDraw = !winner && board.every((row) => row.every((cell) => cell !== null));
 
-  // Play sound effects on game end
   useEffect(() => {
     if (winner && winner !== prevWinnerRef.current) {
+      setScores((s) => ({ ...s, [winner]: s[winner as 1 | 2] + 1 }));
       if (isOnline) {
         winner === myPlayer ? playWin() : playLose();
       } else {
         playWin();
       }
     } else if (isDraw && !prevWinnerRef.current) {
+      setScores((s) => ({ ...s, draws: s.draws + 1 }));
       playDraw();
     }
     prevWinnerRef.current = winner;
@@ -154,7 +141,6 @@ export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData,
     setCurrentPlayer(1);
     setWinner(null);
     setWinningCells([]);
-    
     if (isOnline && sendData) {
       sendData({ type: "reset" });
     }
@@ -165,7 +151,7 @@ export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData,
   };
 
   return (
-    <div className="min-h-screen bg-hero-gradient flex flex-col">
+    <div className="min-h-screen bg-hero-gradient bg-dot-grid flex flex-col">
       {/* Header */}
       <header className="flex items-center justify-between p-4">
         <Button variant="ghost" size="icon" onClick={onBack}>
@@ -177,30 +163,56 @@ export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData,
         </Button>
       </header>
 
+      {/* Score Tracker */}
+      <div className="flex items-center justify-center gap-4 px-4 mb-2">
+        <div className={cn(
+          "flex items-center gap-2 px-3 py-1.5 rounded-lg border text-sm font-medium",
+          "bg-primary/10 border-primary/30 text-primary"
+        )}>
+          <span className="w-3 h-3 rounded-full bg-primary" />
+          <span>{scores[1]}</span>
+        </div>
+        <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-border text-sm text-muted-foreground">
+          <Trophy className="w-3.5 h-3.5" />
+          <span>{scores.draws}</span>
+        </div>
+        <div className={cn(
+          "flex items-center gap-2 px-3 py-1.5 rounded-lg border text-sm font-medium",
+          "bg-accent/10 border-accent/30 text-accent"
+        )}>
+          <span className="w-3 h-3 rounded-full bg-accent" />
+          <span>{scores[2]}</span>
+        </div>
+      </div>
+
       {/* Online indicator */}
       {isOnline && (
-        <div className="text-center">
+        <div className="text-center mb-1">
           <span className={cn(
-            "text-sm px-3 py-1 rounded-full",
+            "text-xs px-3 py-1 rounded-full inline-flex items-center gap-1.5",
             isHost ? "bg-primary/20 text-primary" : "bg-accent/20 text-accent"
           )}>
+            <span className="relative flex h-1.5 w-1.5">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-current opacity-75" />
+              <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-current" />
+            </span>
             You are Player {myPlayer}
           </span>
         </div>
       )}
 
       {/* Game Status */}
-      <div className="text-center py-4">
+      <div className="text-center py-3">
         {winner ? (
-          <p className="text-2xl font-display font-bold">
+          <p className="text-2xl font-display font-bold animate-bounce-in">
             <span className={cn(
               winner === 1 ? "text-primary text-glow" : "text-accent text-glow-accent"
             )}>
-              {isOnline ? (winner === myPlayer ? "You win!" : "You lose!") : `Player ${winner} wins!`}
+              {isOnline ? (winner === myPlayer ? "You win! 🎉" : "You lose!") : `Player ${winner} wins!`}
             </span>
           </p>
         ) : isDraw ? (
-          <p className="text-2xl font-display font-bold text-muted-foreground">
+          <p className="text-2xl font-display font-bold text-muted-foreground animate-scale-in">
             It's a draw!
           </p>
         ) : (
@@ -227,9 +239,27 @@ export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData,
         )}
       </div>
 
+      {/* Column hover indicators */}
+      <div className="flex justify-center px-4">
+        <div className="bg-card/50 rounded-t-xl px-3 pt-2">
+          <div className="grid grid-cols-7 gap-1.5">
+            {Array(COLS).fill(null).map((_, colIndex) => (
+              <div key={colIndex} className="flex justify-center h-4">
+                {hoverColumn === colIndex && !winner && isMyTurn && getLowestEmptyRow(colIndex) !== -1 && (
+                  <div className={cn(
+                    "w-3 h-3 rounded-full animate-bounce-in",
+                    currentPlayer === 1 ? "bg-primary/60" : "bg-accent/60"
+                  )} />
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
       {/* Game Board */}
-      <div className="flex-1 flex items-center justify-center p-4">
-        <div className="bg-card rounded-2xl p-3 border border-border">
+      <div className="flex-1 flex items-start justify-center px-4">
+        <div className="bg-card rounded-2xl p-3 border border-border grid-glow">
           <div className="grid grid-cols-7 gap-1.5">
             {Array(COLS).fill(null).map((_, colIndex) => (
               <div
@@ -254,13 +284,14 @@ export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData,
                         "w-10 h-10 sm:w-12 sm:h-12 rounded-full transition-all duration-200",
                         "border-2",
                         cell === null && "bg-secondary border-border",
-                        cell === 1 && "bg-primary border-primary",
-                        cell === 2 && "bg-accent border-accent",
+                        cell === 1 && "bg-primary border-primary animate-bounce-in",
+                        cell === 2 && "bg-accent border-accent animate-bounce-in",
                         isPreview && (currentPlayer === 1 
                           ? "bg-primary/30 border-primary/50" 
                           : "bg-accent/30 border-accent/50"
                         ),
-                        isWinningCell(rowIndex, colIndex) && "animate-pulse-glow"
+                        isWinningCell(rowIndex, colIndex) && "animate-pulse-glow",
+                        hoverColumn === colIndex && !cell && !winner && isMyTurn && "bg-secondary/80"
                       )}
                     />
                   );

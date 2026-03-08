@@ -4,7 +4,7 @@ import { GameLobby } from "@/components/GameLobby";
 import { TicTacToe } from "@/components/games/TicTacToe";
 import { Battleship } from "@/components/games/Battleship";
 import { ConnectFour } from "@/components/games/ConnectFour";
-import { Grid3X3, Crosshair, Circle, Gamepad2 } from "lucide-react";
+import { Grid3X3, Crosshair, Circle, Gamepad2, Zap } from "lucide-react";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { usePeer } from "@/hooks/usePeer";
 
@@ -16,7 +16,6 @@ const Index = () => {
   const [gameMode, setGameMode] = useState<GameMode>("select");
 
   const peer = usePeer((data) => {
-    // Handle game start message from guest perspective
     if (data && typeof data === "object" && "type" in data) {
       const msg = data as { type: string };
       if (msg.type === "start") {
@@ -44,7 +43,6 @@ const Index = () => {
     setGameMode("select");
   };
 
-  // Render game with appropriate mode
   const renderGame = () => {
     const isOnline = gameMode === "online";
 
@@ -87,7 +85,6 @@ const Index = () => {
     return null;
   };
 
-  // Show game lobby for connection
   if (gameMode === "lobby" && currentGame !== "lobby") {
     const gameNames: Record<GameType, string> = {
       lobby: "",
@@ -113,66 +110,81 @@ const Index = () => {
     );
   }
 
-  // Show active game
   if (gameMode === "local" || gameMode === "online") {
     return renderGame();
   }
 
   // Main lobby
   return (
-    <div className="min-h-screen bg-hero-gradient">
+    <div className="min-h-screen bg-hero-gradient bg-dot-grid relative overflow-hidden">
+      {/* Ambient glow orbs */}
+      <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] rounded-full bg-primary/5 blur-[100px] pointer-events-none" />
+      <div className="absolute bottom-[-20%] right-[-10%] w-[40%] h-[40%] rounded-full bg-accent/5 blur-[100px] pointer-events-none" />
+
       {/* Header */}
-      <header className="p-6 pt-10">
-        <div className="flex items-center justify-between mb-2">
+      <header className="relative z-10 p-6 pt-10">
+        <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-game-gradient border border-primary/30 flex items-center justify-center animate-float">
+            <div className="w-11 h-11 rounded-xl bg-game-gradient border border-primary/30 flex items-center justify-center animate-float">
               <Gamepad2 className="w-5 h-5 text-primary" />
             </div>
-            <h1 className="font-display font-bold text-2xl text-glow">
-              Party Games
-            </h1>
+            <div>
+              <h1 className="font-display font-bold text-2xl text-glow">
+                Party Games
+              </h1>
+              <p className="text-xs text-muted-foreground flex items-center gap-1">
+                <Zap className="w-3 h-3 text-primary" />
+                Peer-to-peer multiplayer
+              </p>
+            </div>
           </div>
           <SettingsDrawer />
         </div>
-        <p className="text-muted-foreground">
-          Play with friends via peer-to-peer
-        </p>
       </header>
 
       {/* Games List */}
-      <main className="px-4 pb-8 space-y-3">
-        <GameCard
-          title="Tic Tac Toe"
-          description="Classic X's and O's"
-          icon={<Grid3X3 className="w-6 h-6" />}
-          players="2 Players"
-          onClick={() => handleSelectGame("tictactoe")}
-          accentColor="primary"
-        />
+      <main className="relative z-10 px-4 pb-8 space-y-3">
+        <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground/70 px-1 mb-1">
+          Choose a game
+        </p>
+        <div className="animate-slide-in-bottom stagger-1">
+          <GameCard
+            title="Tic Tac Toe"
+            description="Classic X's and O's"
+            icon={<Grid3X3 className="w-6 h-6" />}
+            players="2 Players"
+            onClick={() => handleSelectGame("tictactoe")}
+            accentColor="primary"
+          />
+        </div>
         
-        <GameCard
-          title="Connect Four"
-          description="Drop discs to connect"
-          icon={<Circle className="w-6 h-6" />}
-          players="2 Players"
-          onClick={() => handleSelectGame("connectfour")}
-          accentColor="accent"
-        />
+        <div className="animate-slide-in-bottom stagger-2">
+          <GameCard
+            title="Connect Four"
+            description="Drop discs to connect"
+            icon={<Circle className="w-6 h-6" />}
+            players="2 Players"
+            onClick={() => handleSelectGame("connectfour")}
+            accentColor="accent"
+          />
+        </div>
 
-        <GameCard
-          title="Battleship"
-          description="Sink the enemy fleet"
-          icon={<Crosshair className="w-6 h-6" />}
-          players="2 Players"
-          onClick={() => handleSelectGame("battleship")}
-          accentColor="primary"
-        />
+        <div className="animate-slide-in-bottom stagger-3">
+          <GameCard
+            title="Battleship"
+            description="Sink the enemy fleet"
+            icon={<Crosshair className="w-6 h-6" />}
+            players="2 Players"
+            onClick={() => handleSelectGame("battleship")}
+            accentColor="primary"
+          />
+        </div>
       </main>
 
       {/* Footer */}
-      <footer className="fixed bottom-0 left-0 right-0 p-4 text-center">
-        <p className="text-xs text-muted-foreground/60">
-          Peer-to-Peer • No server needed
+      <footer className="fixed bottom-0 left-0 right-0 p-4 text-center z-10">
+        <p className="text-[10px] text-muted-foreground/40 font-mono tracking-wider">
+          P2P • NO SERVER • ZERO LATENCY
         </p>
       </footer>
     </div>

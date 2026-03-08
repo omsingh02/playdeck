@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
-import { Home, RotateCw, Eye, EyeOff } from "lucide-react";
+import { Home, RotateCw, Eye, EyeOff, Ship, Anchor } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
 
 // Ship definitions
@@ -76,28 +77,24 @@ const allShipsSunk = (grid: CellState[][]): boolean => {
   return !grid.some((row) => row.some((cell) => cell === "ship"));
 };
 
+const ROW_LABELS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
+const COL_LABELS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
+
 export function Battleship({ onBack, isOnline = false, isHost = false, sendData, lastMessage }: BattleshipProps) {
   const { playMove, playWin, playLose, playError, playClick } = useGameEffects();
 
-  // Player grids: own ships + enemy attacks on us
   const [myGrid, setMyGrid] = useState<CellState[][]>(createEmptyGrid());
   const [enemyGrid, setEnemyGrid] = useState<CellState[][]>(createEmptyGrid());
-
-  // Local mode only: P2's hidden grid and P2's attack view
   const [localP2Grid, setLocalP2Grid] = useState<CellState[][]>(createEmptyGrid());
   const [localP2AttackGrid, setLocalP2AttackGrid] = useState<CellState[][]>(createEmptyGrid());
-
-  // Online mode: opponent's grid built from received ships
   const [onlineOpponentGrid, setOnlineOpponentGrid] = useState<CellState[][]>(createEmptyGrid());
 
-  // Setup state
   const [phase, setPhase] = useState<Phase>("setup");
   const [placedShips, setPlacedShips] = useState<ShipPlacement[]>([]);
   const [currentShipIndex, setCurrentShipIndex] = useState(0);
   const [orientation, setOrientation] = useState<Orientation>("horizontal");
   const [hoverCells, setHoverCells] = useState<[number, number][]>([]);
 
-  // Battle state
   const [isMyTurn, setIsMyTurn] = useState(true);
   const [currentPlayer, setCurrentPlayer] = useState<1 | 2>(1);
   const [setupPlayer, setSetupPlayer] = useState<1 | 2>(1);
@@ -105,12 +102,10 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
   const [statusFlash, setStatusFlash] = useState<string | null>(null);
   const [gameOver, setGameOver] = useState(false);
 
-  // Online state
   const [opponentReady, setOpponentReady] = useState(false);
   const [myShips, setMyShips] = useState<ShipPlacement[]>([]);
   const [opponentShips, setOpponentShips] = useState<ShipPlacement[]>([]);
 
-  // Refs to avoid stale closures in message handler
   const myGridRef = useRef(myGrid);
   const myShipsRef = useRef(myShips);
   const opponentShipsRef = useRef(opponentShips);
@@ -121,13 +116,17 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
   useEffect(() => { opponentShipsRef.current = opponentShips; }, [opponentShips]);
   useEffect(() => { phaseRef.current = phase; }, [phase]);
 
-  // Status flash helper
   const flash = useCallback((text: string) => {
     setStatusFlash(text);
     setTimeout(() => setStatusFlash(null), 1200);
   }, []);
 
-  // Handle online messages — reads from refs, no stale closure issues
+  // Check if a ship is sunk based on grid state
+  const isShipSunk = useCallback((ship: ShipPlacement, grid: CellState[][]): boolean => {
+    const cells = getShipCells(ship.row, ship.col, ship.size, ship.orientation);
+    return cells.every(([r, c]) => grid[r][c] === "hit" || grid[r][c] === "sunk");
+  }, []);
+
   useEffect(() => {
     if (!isOnline || !lastMessage || typeof lastMessage !== "object") return;
     const msg = lastMessage as Record<string, unknown>;
@@ -137,22 +136,15 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
       const ships = msg.ships as ShipPlacement[];
       setOpponentShips(ships);
       opponentShipsRef.current = ships;
-
       let grid = createEmptyGrid();
       ships.forEach((ship) => {
         grid = placeShipOnGrid(grid, ship.row, ship.col, ship.size, ship.orientation);
       });
       setOnlineOpponentGrid(grid);
-
-      if (phaseRef.current === "battle") {
-        // already in battle, just update message
-      }
     }
 
     if (msg.type === "fire") {
       const { row, col } = msg as { row: number; col: number };
-
-      // Read current grid from ref
       const currentGrid = myGridRef.current.map((r) => [...r]);
       const wasShip = currentGrid[row][col] === "ship";
       currentGrid[row][col] = wasShip ? "hit" : "miss";
@@ -167,28 +159,16 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
           });
           if (allHit) {
             sunkShip = ship.name;
-            cells.forEach(([r, c]) => {
-              currentGrid[r][c] = "sunk";
-            });
+            cells.forEach(([r, c]) => { currentGrid[r][c] = "sunk"; });
           }
         }
       }
 
       const iAllSunk = allShipsSunk(currentGrid);
-
-      // Update state
       setMyGrid(currentGrid);
       myGridRef.current = currentGrid;
 
-      // Send result OUTSIDE of setState
-      sendData?.({
-        type: "result",
-        row,
-        col,
-        hit: wasShip,
-        sunk: sunkShip,
-        allSunk: iAllSunk,
-      });
+      sendData?.({ type: "result", row, col, hit: wasShip, sunk: sunkShip, allSunk: iAllSunk });
 
       if (wasShip) {
         playError();
@@ -197,7 +177,6 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
         flash("🌊 They missed!");
       }
 
-      // Handle losing condition
       if (iAllSunk) {
         setPhase("gameover");
         setMessage("You lose! 💀");
@@ -213,7 +192,6 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
       const { row, col, hit, sunk, allSunk } = msg as {
         row: number; col: number; hit: boolean; sunk: string | null; allSunk: boolean;
       };
-
       setEnemyGrid((prev) => {
         const newGrid = prev.map((r) => [...r]);
         if (sunk) {
@@ -228,14 +206,12 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
         }
         return newGrid;
       });
-
       if (hit) {
         playMove();
         flash(sunk ? `🔥 You sunk their ${sunk}!` : "🎯 Hit!");
       } else {
         flash("🌊 Miss!");
       }
-
       if (allSunk) {
         setPhase("gameover");
         setMessage("You win! 🎉");
@@ -247,12 +223,9 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
       }
     }
 
-    if (msg.type === "reset") {
-      resetGame();
-    }
+    if (msg.type === "reset") { resetGame(); }
   }, [lastMessage]);
 
-  // Transition to battle when both players ready (online)
   useEffect(() => {
     if (isOnline && phase === "setup" && placedShips.length === SHIPS.length && opponentReady) {
       setPhase("battle");
@@ -281,7 +254,6 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
       const newPlaced = [...placedShips, placement];
       setPlacedShips(newPlaced);
       setCurrentShipIndex(nextIndex);
-
       if (newPlaced.length === SHIPS.length) {
         setMyShips(newPlaced);
         myShipsRef.current = newPlaced;
@@ -297,13 +269,11 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
         setMessage(`Place your ${SHIPS[nextIndex].name} (${SHIPS[nextIndex].size})`);
       }
     } else {
-      // Local mode
       if (setupPlayer === 1) {
         setMyGrid((prev) => placeShipOnGrid(prev, row, col, ship.size, orientation));
         const newPlaced = [...placedShips, placement];
         setPlacedShips(newPlaced);
         setCurrentShipIndex(nextIndex);
-
         if (newPlaced.length === SHIPS.length) {
           setPhase("passing");
           setMessage("Pass the device to Player 2");
@@ -316,7 +286,6 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
         const newPlaced = [...placedShips, placement];
         setPlacedShips(newPlaced);
         setCurrentShipIndex(nextIndex);
-
         if (newPlaced.length === SHIPS.length) {
           setOpponentShips(newPlaced);
           opponentShipsRef.current = newPlaced;
@@ -347,14 +316,9 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
 
   const handleBattleClick = (row: number, col: number) => {
     if (phase !== "battle" || gameOver) return;
-
     if (isOnline) {
       if (!isMyTurn) return;
-      if (enemyGrid[row][col] !== "empty") {
-        playError();
-        return;
-      }
-      // Optimistic pending state
+      if (enemyGrid[row][col] !== "empty") { playError(); return; }
       setEnemyGrid((prev) => {
         const newGrid = prev.map((r) => [...r]);
         newGrid[row][col] = "pending";
@@ -363,35 +327,24 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
       sendData?.({ type: "fire", row, col });
       playMove();
     } else {
-      // Local mode
       const targetGrid = currentPlayer === 1 ? localP2Grid : myGrid;
       const attackGrid = currentPlayer === 1 ? enemyGrid : localP2AttackGrid;
-
-      if (attackGrid[row][col] !== "empty") {
-        playError();
-        return;
-      }
-
+      if (attackGrid[row][col] !== "empty") { playError(); return; }
       playMove();
       const wasShip = targetGrid[row][col] === "ship";
       const newTargetGrid = targetGrid.map((r) => [...r]);
       const newAttackGrid = attackGrid.map((r) => [...r]);
-
       let sunkShip: string | null = null;
       if (wasShip) {
         newTargetGrid[row][col] = "hit";
         newAttackGrid[row][col] = "hit";
-
         const ships = currentPlayer === 1 ? opponentShips : myShips;
         for (const ship of ships) {
           const cells = getShipCells(ship.row, ship.col, ship.size, ship.orientation);
           const allHit = cells.every(([r, c]) => newTargetGrid[r][c] === "hit" || newTargetGrid[r][c] === "sunk");
           if (allHit) {
             sunkShip = ship.name;
-            cells.forEach(([r, c]) => {
-              newTargetGrid[r][c] = "sunk";
-              newAttackGrid[r][c] = "sunk";
-            });
+            cells.forEach(([r, c]) => { newTargetGrid[r][c] = "sunk"; newAttackGrid[r][c] = "sunk"; });
           }
         }
         flash(sunkShip ? `🔥 ${sunkShip} sunk!` : "🎯 Hit!");
@@ -400,7 +353,6 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
         newAttackGrid[row][col] = "miss";
         flash("🌊 Miss!");
       }
-
       if (currentPlayer === 1) {
         setLocalP2Grid(newTargetGrid);
         setEnemyGrid(newAttackGrid);
@@ -408,7 +360,6 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
         setMyGrid(newTargetGrid);
         setLocalP2AttackGrid(newAttackGrid);
       }
-
       if (allShipsSunk(newTargetGrid)) {
         setPhase("gameover");
         setMessage(`Player ${currentPlayer} wins! 🎉`);
@@ -416,7 +367,6 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
         playWin();
         return;
       }
-
       const nextPlayer = currentPlayer === 1 ? 2 : 1;
       setCurrentPlayer(nextPlayer as 1 | 2);
       setPhase("passing");
@@ -507,28 +457,82 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
     compact = false
   ) => (
     <div className="w-full">
-      <p className="text-[10px] text-muted-foreground mb-1 font-semibold uppercase tracking-widest">{label}</p>
-      <div
-        className={cn("grid", compact ? "gap-[1px]" : "gap-0.5")}
-        style={{ gridTemplateColumns: "repeat(10, 1fr)" }}
-        onMouseLeave={() => setHoverCells([])}
-      >
-        {grid.map((row, r) =>
-          row.map((cell, c) => {
-            const isHovered = hoverCells.some(([hr, hc]) => hr === r && hc === c);
-            return renderCell(cell, r, c, onClick, isHovered, showShips);
-          })
-        )}
+      <p className="text-[10px] text-muted-foreground mb-1.5 font-semibold uppercase tracking-widest">{label}</p>
+      <div className="flex">
+        {/* Row labels */}
+        <div className="flex flex-col mr-0.5" style={{ marginTop: compact ? "12px" : "14px" }}>
+          {ROW_LABELS.map((l) => (
+            <div key={l} className={cn("grid-label", compact ? "h-[calc((100%-0px)/10)]" : "h-[calc((100%-0px)/10)]")} style={{ height: compact ? undefined : undefined, flex: 1 }}>
+              {l}
+            </div>
+          ))}
+        </div>
+        <div className="flex-1">
+          {/* Column labels */}
+          <div className="grid gap-0.5 mb-0.5" style={{ gridTemplateColumns: "repeat(10, 1fr)" }}>
+            {COL_LABELS.map((l) => (
+              <div key={l} className="grid-label">{l}</div>
+            ))}
+          </div>
+          {/* Grid */}
+          <div
+            className={cn("grid", compact ? "gap-[1px]" : "gap-0.5")}
+            style={{ gridTemplateColumns: "repeat(10, 1fr)" }}
+            onMouseLeave={() => setHoverCells([])}
+          >
+            {grid.map((row, r) =>
+              row.map((cell, c) => {
+                const isHovered = hoverCells.some(([hr, hc]) => hr === r && hc === c);
+                return renderCell(cell, r, c, onClick, isHovered, showShips);
+              })
+            )}
+          </div>
+        </div>
       </div>
+    </div>
+  );
+
+  // Ship health tracker component
+  const renderShipHealth = (ships: ShipPlacement[], grid: CellState[][], title: string) => (
+    <div className="space-y-1.5">
+      <p className="text-[9px] font-semibold uppercase tracking-widest text-muted-foreground">{title}</p>
+      {ships.map((ship) => {
+        const sunk = isShipSunk(ship, grid);
+        const cells = getShipCells(ship.row, ship.col, ship.size, ship.orientation);
+        const hitCount = cells.filter(([r, c]) => grid[r][c] === "hit" || grid[r][c] === "sunk").length;
+        return (
+          <div key={ship.name} className={cn(
+            "flex items-center gap-2 text-[10px] px-2 py-1 rounded-md border transition-all",
+            sunk 
+              ? "bg-destructive/10 border-destructive/30 text-destructive line-through opacity-60" 
+              : hitCount > 0
+                ? "bg-accent/10 border-accent/30 text-accent"
+                : "bg-card border-border text-muted-foreground"
+          )}>
+            <Ship className="w-3 h-3 flex-shrink-0" />
+            <span className="flex-1 font-medium">{ship.name}</span>
+            <div className="flex gap-0.5">
+              {Array.from({ length: ship.size }).map((_, i) => (
+                <div key={i} className={cn(
+                  "w-1.5 h-1.5 rounded-full",
+                  i < hitCount 
+                    ? sunk ? "bg-destructive" : "bg-accent" 
+                    : "bg-muted-foreground/30"
+                )} />
+              ))}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 
   // Passing screen
   if (phase === "passing") {
     return (
-      <div className="min-h-screen bg-hero-gradient flex flex-col items-center justify-center p-6">
+      <div className="min-h-screen bg-hero-gradient bg-dot-grid flex flex-col items-center justify-center p-6">
         <EyeOff className="w-16 h-16 text-primary mb-6 animate-pulse" />
-        <h2 className="font-display font-bold text-2xl mb-2">{message}</h2>
+        <h2 className="font-display font-bold text-2xl mb-2 animate-fade-in-up">{message}</h2>
         <p className="text-muted-foreground mb-8">Don't peek! 👀</p>
         <Button onClick={handlePassingDone} size="lg" className="gap-2">
           <Eye className="w-5 h-5" /> I'm ready
@@ -540,8 +544,9 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
   // Game over screen
   if (phase === "gameover") {
     return (
-      <div className="min-h-screen bg-hero-gradient flex flex-col items-center justify-center p-6">
-        <h2 className="font-display font-bold text-3xl mb-2 text-glow">{message}</h2>
+      <div className="min-h-screen bg-hero-gradient bg-dot-grid flex flex-col items-center justify-center p-6">
+        <Anchor className="w-16 h-16 text-primary mb-4 animate-bounce-in" />
+        <h2 className="font-display font-bold text-3xl mb-2 text-glow animate-bounce-in">{message}</h2>
         <p className="text-muted-foreground mb-8">All ships destroyed!</p>
         <div className="flex gap-3">
           <Button variant="outline" onClick={onBack} className="gap-2">
@@ -563,9 +568,10 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
 
   const setupGrid = isOnline ? myGrid : (setupPlayer === 1 ? myGrid : localP2Grid);
   const currentShip = currentShipIndex < SHIPS.length ? SHIPS[currentShipIndex] : null;
+  const setupProgress = (currentShipIndex / SHIPS.length) * 100;
 
   return (
-    <div className="min-h-screen bg-hero-gradient flex flex-col">
+    <div className="min-h-screen bg-hero-gradient bg-dot-grid flex flex-col">
       {/* Header */}
       <header className="flex items-center justify-between p-4">
         <Button variant="ghost" size="icon" onClick={onBack}>
@@ -577,24 +583,31 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
 
       {/* Status */}
       <div className="px-4 mb-3">
-        <div className="bg-card border border-border rounded-xl px-4 py-2.5 text-center">
+        <div className="bg-card/80 backdrop-blur-sm border border-border rounded-xl px-4 py-2.5 text-center">
           <p className="text-sm font-medium">{message}</p>
           {statusFlash && (
-            <p className="text-xs font-bold text-primary mt-1 animate-pulse">{statusFlash}</p>
+            <p className="text-xs font-bold text-primary mt-1 animate-status-flash">{statusFlash}</p>
           )}
         </div>
       </div>
 
       {/* Setup phase */}
       {phase === "setup" && (
-        <div className="flex-1 px-4 pb-4 flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            {currentShip && (
-              <p className="text-sm text-muted-foreground">
-                {currentShip.name} ({currentShip.size} cells) —{" "}
-                <span className="text-foreground">{orientation}</span>
-              </p>
-            )}
+        <div className="flex-1 px-4 pb-4 flex flex-col gap-4 animate-fade-in-up">
+          {/* Setup progress bar */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>{currentShipIndex}/{SHIPS.length} ships placed</span>
+              {currentShip && (
+                <span className="text-foreground font-medium">
+                  {currentShip.name} ({currentShip.size}) — {orientation}
+                </span>
+              )}
+            </div>
+            <Progress value={setupProgress} className="h-1.5" />
+          </div>
+
+          <div className="flex items-center justify-end">
             <Button
               variant="outline"
               size="sm"
@@ -618,15 +631,15 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
                 <div
                   key={ship.name}
                   className={cn(
-                    "text-xs px-2.5 py-1 rounded-full border",
+                    "text-xs px-2.5 py-1 rounded-full border transition-all",
                     placed
                       ? "bg-primary/20 border-primary/40 text-primary"
                       : i === currentShipIndex
-                        ? "bg-accent/20 border-accent/40 text-accent"
+                        ? "bg-accent/20 border-accent/40 text-accent animate-pulse"
                         : "bg-muted/20 border-border text-muted-foreground"
                   )}
                 >
-                  {ship.name}
+                  {placed ? "✓ " : ""}{ship.name}
                 </div>
               );
             })}
@@ -636,22 +649,34 @@ export function Battleship({ onBack, isOnline = false, isHost = false, sendData,
 
       {/* Battle phase */}
       {phase === "battle" && (
-        <div className="flex-1 px-4 pb-4 flex flex-col md:flex-row gap-3 overflow-hidden">
-          <div className="flex-1 min-w-0">
-            {renderGrid(
-              isOnline ? enemyGrid : (currentPlayer === 1 ? enemyGrid : localP2AttackGrid),
-              handleBattleClick,
-              false,
-              "🎯 Enemy Waters"
-            )}
+        <div className="flex-1 px-4 pb-4 flex flex-col gap-3 overflow-hidden">
+          <div className="flex flex-col md:flex-row gap-3 flex-1">
+            <div className="flex-1 min-w-0">
+              {renderGrid(
+                isOnline ? enemyGrid : (currentPlayer === 1 ? enemyGrid : localP2AttackGrid),
+                handleBattleClick,
+                false,
+                "🎯 Enemy Waters"
+              )}
+            </div>
+            <div className="flex-1 min-w-0 opacity-80">
+              {renderGrid(
+                isOnline ? myGrid : (currentPlayer === 1 ? myGrid : localP2Grid),
+                () => {},
+                true,
+                "🚢 Your Fleet",
+                true
+              )}
+            </div>
           </div>
-          <div className="flex-1 min-w-0 opacity-80">
-            {renderGrid(
-              isOnline ? myGrid : (currentPlayer === 1 ? myGrid : localP2Grid),
-              () => {},
-              true,
-              "🚢 Your Fleet",
-              true
+
+          {/* Ship health trackers */}
+          <div className="grid grid-cols-2 gap-3">
+            {myShips.length > 0 && renderShipHealth(myShips, myGrid, "Your Fleet")}
+            {opponentShips.length > 0 && renderShipHealth(
+              opponentShips, 
+              isOnline ? enemyGrid : (currentPlayer === 1 ? localP2Grid : myGrid),
+              "Enemy Fleet"
             )}
           </div>
         </div>
