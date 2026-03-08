@@ -160,11 +160,11 @@ const Index = () => {
         />
 
         <GameCard
-          title="Scribble"
-          description="Draw & guess together"
-          icon={<Pencil className="w-6 h-6" />}
-          players="2+ Players"
-          onClick={() => handleSelectGame("scribble")}
+          title="Battleship"
+          description="Sink the enemy fleet"
+          icon={<Crosshair className="w-6 h-6" />}
+          players="2 Players"
+          onClick={() => handleSelectGame("battleship")}
           accentColor="primary"
         />
       </main>
