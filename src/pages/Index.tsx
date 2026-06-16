@@ -155,7 +155,7 @@ const Index = () => {
           <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-muted-foreground/70 px-1 mb-3">
             Pick your arena
           </p>
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 auto-rows-[160px] gap-3 md:gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 [grid-auto-flow:dense]">
             {GAMES.map((game, i) => (
               <HubTile
                 key={game.id}
@@ -169,6 +169,7 @@ const Index = () => {
               />
             ))}
           </div>
+
         </main>
 
         <footer className="mt-10 text-center text-[10px] text-muted-foreground/50 font-mono tracking-[0.2em]">
