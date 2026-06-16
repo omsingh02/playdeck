@@ -18,10 +18,11 @@ export function HubTile({ id, title, tagline, players, size = "md", onClick, ind
 
   const sizeClass =
     size === "lg"
-      ? "sm:col-span-2 sm:row-span-2 min-h-[260px]"
+      ? "col-span-2 row-span-2 min-h-[280px]"
       : size === "sm"
-      ? "min-h-[160px]"
-      : "min-h-[200px]";
+      ? "col-span-1 row-span-1 min-h-[160px]"
+      : "col-span-1 row-span-1 min-h-[200px]";
+
 
   return (
     <button
