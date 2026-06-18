@@ -1,112 +1,147 @@
-## Plan: Personality, Polish & Performance Pass
+## Battleship — "War Room" Overhaul
 
-Goal: every game looks and feels like its own product (not a re-skin of the same shell), the home screen is a real arcade hub, all flows are tightened, and it performs well on mobile + desktop.
+Goal: a Battleship that *feels* like a naval command terminal — blueprint grids, sonar pings, radar sweeps, satisfying ship-sinking moments — with pixel-perfect responsive layout, zero jank, and an audio palette so good it's addictive.
 
----
+### 1. Visual identity (deepen the existing "naval" theme)
 
-### 1. Per-game visual identity (the big one)
+- **Color palette** (scoped via `GameShell` theme; tokens in `gameThemes.ts`):
+  - Background: deep midnight navy → abyss gradient (`#04111d → #0a2540`)
+  - Grid surface: brushed cyan blueprint (`#0e2a3f`) with 1px grid lines (`hsl(190 80% 60% / 0.12)`)
+  - Primary (sonar): cyan `#22d3ee`
+  - Hit: amber-orange ember `#ff7a3d`; Sunk: deep crimson `#dc2626` with smoke
+  - Miss: cool steel `#6b8aa3`
+- **Typography**: `Rajdhani` (semi-condensed, military) for headings & coords; `JetBrains Mono` for HUD numbers/coords. Already loaded via Google Fonts in hub theme set — extend.
+- **Textures** (CSS only, no images): repeating linear-gradient blueprint hatching + subtle noise via SVG data-URI background; rivets via radial-gradient dots at intersections.
+- **Cell states** (custom, not shadcn defaults):
+  - Empty water: faint animated sonar shimmer (`@keyframes water` 8s, low CPU — single gradient transform on the grid wrapper, NOT per cell)
+  - Hover (firing): crosshair SVG overlay scales in, cyan ring pulses once
+  - Pending: sonar ping ring expands + fades (700ms)
+  - Hit: amber radial burst → ember-glow that settles into a charred mark with smoke wisp (SVG, single instance per cell)
+  - Miss: white splash droplet, ripples outward then settles to a small steel dot
+  - Sunk: full ship outline drawn over its cells in crimson with a slow "listing" tilt animation
 
-Each game gets its own theme object: palette (HSL tokens), font pair, background texture, board surface, piece style, accent sound palette, and motion language. Themes are scoped via a wrapper component (`<GameTheme id="snake">`) that sets CSS variables on a root container so existing semantic tokens (`--primary`, `--accent`, `--card`, `--background`) re-route per game without touching component code.
+### 2. Layout & responsive system
 
-**Themes:**
+Two distinct layouts, switched at `lg` breakpoint, both driven by a CSS Grid shell (no JS measurement).
 
+**Mobile (`< 1024px`)**
+```text
+┌─────────────────────────────┐
+│ ◀  BATTLESHIP        ⚙      │  56px header (sticky, blurs on scroll)
+├─────────────────────────────┤
+│  STATUS BAR (turn + flash)  │  44px
+├─────────────────────────────┤
+│  ENEMY WATERS  [primary]    │  full-width square grid
+│  ┌────────────────────┐     │  uses min(100vw - 32px, 92svh - 280px)
+│  │     10×10 grid     │     │  so it ALWAYS fits without scroll
+│  └────────────────────┘     │
+├─────────────────────────────┤
+│  YOUR FLEET (mini)          │  fixed 120px tall, horizontally scaled
+│  + fleet health pips inline │
+├─────────────────────────────┤
+│  Rotate · Random · Ready    │  setup-only action bar
+└─────────────────────────────┘
+```
 
-| Game         | Identity                                                                                 |
-| ------------ | ---------------------------------------------------------------------------------------- |
-| Tic Tac Toe  | Chalk-on-slate. Hand-drawn marks, paper-grain bg, Caveat font for X/O, soft pastel chalk |
-| Connect Four | Plastic arcade cabinet. Glossy red/yellow discs, wood-frame board, drop physics + thunk  |
-| Battleship   | Naval war-room. Blueprint grid, monospace JetBrains Mono, sonar pings, amber CRT readout |
-| Reversi      | Casino felt table. Deep green felt texture, ivory/onyx discs with shine, serif numerals  |
-| Checkers     | Carved wood board. Warm walnut + cream squares, beveled pieces, brass crown for kings    |
-| Dots & Boxes | Graph-paper notebook. Cream paper, blue grid lines, pencil strokes, Patrick Hand font    |
-| Minesweeper  | Retro Win95 terminal. Classic gray bevels, red LED counter, MS Sans-style font           |
-| Snake        | Nokia 3310 LCD. Pea-green background, pixel font (Press Start 2P), monochrome blocks     |
-| Simon Says   | 70s toy. Glossy plastic quarters (R/G/B/Y), chrome center, big rounded display           |
-| Whack-a-Mole | County fair. Wood plank background, canvas-tent stripe header, festive yellow/red        |
+**Desktop (`≥ 1024px`)**
+```text
+┌──────────────────────────────────────────────────────────┐
+│ ◀  BATTLESHIP — WAR ROOM            turn indicator   ⚙  │
+├─────────────┬─────────────────────────┬──────────────────┤
+│ FLEET PANEL │   ENEMY WATERS          │  YOUR FLEET     │
+│ (your hp)   │   primary, ~min(56vh,   │  secondary,     │
+│ + ship list │   520px) square         │  ~min(40vh,     │
+│ + sunk log  │                         │   400px) square │
+│ 280px       │   center column flexes  │  320px          │
+└─────────────┴─────────────────────────┴──────────────────┘
+```
 
+Sizing rules:
+- Grid cell size = `clamp(22px, 7.6vw, 52px)` on mobile, `clamp(32px, 4.2vw, 48px)` on desktop.
+- Row/col labels share the cell `1fr` track via CSS subgrid so labels & cells *never* misalign (current bug: hand-tuned `marginTop: 12px`).
+- All paddings on a 4px scale; container max-width `min(1280px, 100vw - 32px)`.
+- Use `dvh`/`svh` units, not `vh`, so mobile browser chrome doesn't clip the grid.
+- `touch-action: manipulation` on cells to kill 300ms tap delay.
 
-Implementation:
+### 3. UX flows — fix every wrinkle
 
-- New `src/lib/gameThemes.ts` — one record per game with `tokens` (CSS var overrides), `fontClass`, `bgClass`, `boardClass`.
-- New `src/components/GameShell.tsx` — wraps every game render. Provides themed header (back button, game title with themed type, score slot, settings), themed background, and applies the theme's CSS vars + font import.
-- Fonts loaded on demand via per-theme `<link>` injection (only the chosen game's font hits the network).
-- New asset SVGs in `src/assets/themes/` for textures (felt, wood, paper, blueprint, LCD scanlines). All inline SVG, no external images.
-- Each game file refactored to consume `GameShell` instead of building its own header/back row. Internal pieces (cells, discs, marks) read the theme via a small `useGameTheme()` hook to pick variant rendering (e.g. TicTacToe renders chalk SVG marks vs. plain X/O).
+- **Setup**:
+  - Auto-rotate hint chip appears for 2s on first ship.
+  - **"Random Fleet"** button — instantly places all 5 ships; satisfying staggered drop animation.
+  - **Drag-to-place** on touch (long-press → drag preview); tap-tap still works.
+  - Rotate via: button, `R` key, or two-finger tap.
+  - Hover/drag preview tints invalid placements crimson (currently just hides — confusing).
+  - Undo last placement (back-arrow at top of action bar).
+  - Progress: replace shadcn `Progress` with custom blueprint segmented bar (5 segments = 5 ships).
+- **Pass-and-play handoff**: full-screen blackout with a swipe-up gesture to reveal — eliminates the awkward "click I'm ready" reveal when the next player is looking.
+- **Battle**:
+  - Sticky **turn indicator** with countdown ring (10s soft timer, visual only — never auto-skips, just nudges).
+  - **Crosshair follows finger/cursor** with a smooth `transform` (no React state — direct DOM via `requestAnimationFrame` on the grid wrapper).
+  - Long-press a fired cell to see coordinate label tooltip ("C-7: Miss").
+  - **Fleet status drawer** on mobile — bottom sheet, drag-up to expand (uses `vaul` if available, else a CSS-only sheet).
+  - Last-shot marker: gold ring on the most recent fire so players never lose track.
+- **Game over**:
+  - Replay of winning shot (1.2s zoom + slow-mo sunk animation) before showing the screen.
+  - Stats: shots fired, accuracy %, ships sunk, longest hit streak.
+- **Online**:
+  - Disconnect banner with reconnect spinner.
+  - "Opponent is placing ships…" animated dots (currently silent dead time).
+  - Pending shot has a 6s timeout → rolls back with a "Lost connection to firing pin" toast.
 
----
+### 4. Audio — make it addictive
 
-### 2. Arcade hub (replace uniform GameCard grid)
+All synthesized via existing Web Audio context (no new assets). Add `src/lib/battleshipAudio.ts`:
 
-Replace the vertical stack of identical cards with a **Bento arcade grid** that previews each game's actual look.
+- **Sonar ping**: 880Hz sine, 200ms decay, on hover-tick (debounced 90ms)
+- **Fire launch**: filtered noise sweep 2000→200Hz over 300ms (the "fwooom")
+- **Splash (miss)**: short noise burst + low-pass + tiny pitch warble
+- **Hit**: layered explosion — 60Hz sine thump + filtered noise + metallic clang (square wave 2.4kHz, 80ms)
+- **Sunk**: descending minor 3rd horn (sawtooth, 2 oscillators detuned 7c) + low rumble
+- **Win**: triumphant 4-note brass motif (Bb major)
+- **Lose**: solemn 2-note minor descent
+- **Ambient bed**: keep `tense` mood; add a subtle 0.06 gain "ocean low rumble" (filtered brown noise at -36dB) that ducks during SFX via a shared `gainNode`.
+- All SFX share one `AudioContext`, pre-warmed on first interaction (mobile autoplay).
 
-- 10 tiles, mixed sizes (2 large "featured" tiles, rest small), responsive: 1-col mobile (varied heights), 2-col tablet, 3-col desktop.
-- Each tile is a **mini-diorama**: themed background + a tiny stylized board preview (e.g. Snake tile shows a green LCD with a curled snake; Battleship tile shows a blueprint grid with a target reticle; Simon tile shows the 4 quarters lit in sequence).
-- Hover/tap: tile lifts, mini-board animates (snake slithers, disc drops, mole pops), background gains a subtle parallax glow in that game's accent color.
-- Header redesigned: animated logo mark, tagline, settings + a small "10 games" stat. Footer trimmed.
-- New `src/components/HubTile.tsx` + 10 tiny `src/components/hub-previews/*.tsx` (pure SVG/CSS, no game logic).
+### 5. Performance
 
----
+- **Grid render**: split into a single memoized `<BoardGrid cells={...} />` that does the 100-cell map; each cell is a `memo`'d component keyed by `r*10+c`. Hover state moves out of React entirely — track via CSS `:has()` and a `data-hover` attribute on the grid container set by a single `pointermove` handler (no per-cell state updates).
+- **No per-cell event handlers** — single delegated `onClick` on the grid wrapper reads `data-r` / `data-c` from `event.target.closest('[data-cell]')`.
+- **No re-renders on `statusFlash`** — moved into a sibling component that subscribes via a tiny zustand store, so the boards don't re-render on flash.
+- **Animations**: pure CSS `@keyframes` + GPU transforms (`transform`, `opacity` only). No layout-thrashing properties.
+- **Ambient water shimmer**: animate the grid's `background-position`, not each cell.
+- **Refs over state** for hover preview in setup (`useRef<[number,number][]>`); the preview overlay is one absolute-positioned SVG that re-paints via `requestAnimationFrame`, not React state.
+- **Reduced-motion** branch: disables shimmer, ripple, smoke; keeps essential feedback.
 
-### 3. Flow fixes
+### 6. Accessibility
 
-- **Back navigation:** unify all games to use `GameShell`'s back button which calls `onBack`, which now also resets game-local state (currently a few games keep stale state across re-entries due to the lobby skip).
-- **Single-player lobby skip race:** `handleSelectGame` sets state in two `setState` calls — fine, but the lobby flickers on slow renders. Collapse to one transition object `{ game, mode }` to avoid the intermediate paint.
-- **Disconnect on Home:** ensure `peer.disconnect()` is debounced/idempotent so rapid back-taps don't throw (`usePeer` audit).
-- **Ambient music:** stop + dispose AudioContext on game unmount (currently leaks between games — verify in `useAmbientMusic`); fade out 300ms instead of hard-cut.
-- **Online "start" message:** only handle when `currentGame !== "lobby"` to ignore stray packets after disconnect.
-- **Mobile lobby code input:** add `inputMode="text"` + `autoCapitalize="characters"` + autofocus; share-code uses `navigator.share` when available.
-- **Settings drawer:** add per-game theme preview toggle (light/dark) and a master "reduce motion" switch that disables float/ripple/parallax for accessibility + perf.
-
----
-
-### 4. Performance pass
-
-- Wrap each game component in `React.memo` and stabilize `commonProps` in `Index.tsx` with `useMemo` to stop re-rendering all games on every peer message.
-- `usePeer` callback in Index is recreated each render → wrap in `useCallback` and memoize derived values.
-- Tile previews use CSS animations (not JS rAF) and `prefers-reduced-motion` respected.
-- Lazy-load every game with `React.lazy` + `Suspense` (themed skeleton). Cuts initial JS bundle ~60-70%.
-- Replace google-fonts `<link>` for all fonts with `font-display: swap` and only preload the hub fonts; per-game fonts injected on entry.
-- Audit Snake/WhackAMole `setTimeout` loops — replace with single `requestAnimationFrame` driver, store mutable state in refs.
-- Move large static arrays (boards, mine maps) out of render bodies.
-- Add `content-visibility: auto` to off-screen hub tiles.
-
----
-
-### 5. Mobile + desktop layout
-
-- Hub: 1 / 2 / 3 col responsive bento, tap targets ≥48px, safe-area padding (`env(safe-area-inset-*)`).
-- Games: every board uses `min(100vw - padding, max-board-px)` so it never overflows; controls dock to bottom on mobile, side panel on desktop ≥1024px (e.g. Battleship gets a desktop side rail with fleet status instead of stacked).
-- `GameShell` header collapses to compact on scroll on mobile.
-
----
+- Keyboard: arrow keys move a focus crosshair, Enter/Space fires, `R` rotates.
+- ARIA: `role="grid"`, each cell `role="gridcell"` with `aria-label="Enemy waters C7, unfired"` / `"hit"` / `"miss"`.
+- Live region announces "Hit! Cruiser sunk." for screen readers.
+- Color-blind safe: hit/miss/sunk also differ in *shape* (burst / dot / outline), not only color.
 
 ### Files
 
+**Edit**
+- `src/components/games/Battleship.tsx` — split into orchestrator + subcomponents below
+- `src/lib/gameThemes.ts` — refine `battleship` theme tokens (palette, fonts)
+- `src/index.css` — add Battleship-scoped keyframes (`sonar-ping`, `water-shimmer`, `ember-burn`, `splash`, `ship-list`)
+
 **New**
-
-- `src/lib/gameThemes.ts`
-- `src/components/GameShell.tsx`
-- `src/components/HubTile.tsx`
-- `src/components/hub-previews/{TicTacToe,ConnectFour,Battleship,Reversi,Checkers,DotsAndBoxes,Minesweeper,Snake,Simon,WhackAMole}Preview.tsx`
-- `src/hooks/useGameTheme.ts`
-- `src/assets/themes/` (inline SVG textures as TS exports)
-
-**Edited**
-
-- `src/pages/Index.tsx` — bento hub, lazy games, memoized props, transition object
-- `src/components/GameLobby.tsx` — themed via GameShell, share API, input polish
-- `src/components/SettingsDrawer.tsx` — reduce-motion + theme controls
-- `src/hooks/useAmbientMusic.ts` — proper teardown + fade
-- `src/hooks/usePeer.ts` — idempotent disconnect guard
-- All 10 game files in `src/components/games/` — adopt `GameShell`, read theme, theme-specific piece rendering, desktop side-rail where applicable
-- `src/index.css` — theme variable defaults, texture utilities, reduce-motion overrides
-- `tailwind.config.ts` — register new font families
+- `src/components/games/battleship/BoardGrid.tsx` — memoized 10×10 with delegated events
+- `src/components/games/battleship/Cell.tsx` — memo'd cell, pure presentational
+- `src/components/games/battleship/SetupPanel.tsx` — placement UI, Random Fleet, undo
+- `src/components/games/battleship/BattleHUD.tsx` — turn indicator, last-shot, stats
+- `src/components/games/battleship/FleetStatus.tsx` — ship hp list + bottom sheet on mobile
+- `src/components/games/battleship/PassScreen.tsx` — swipe-to-reveal handoff
+- `src/components/games/battleship/GameOverScreen.tsx` — replay + stats
+- `src/components/games/battleship/useBattleshipState.ts` — reducer + online message handling extracted from the giant component
+- `src/components/games/battleship/useBattleshipAudio.ts` — synthesized SFX
+- `src/components/games/battleship/icons.tsx` — SVG ship outlines (carrier, battleship, cruiser, sub, destroyer)
 
 ### Out of scope
+- AI opponent (single-player vs CPU)
+- Persistent stats / leaderboards
+- New game modes (salvo, advanced rules)
+- Changing the hub tile design (only the in-game experience)
 
-- AI opponents, stats/leaderboards, new games, account/cloud sync — none of these were asked for.
-
-### Risks
-
-- This is a wide change (every game file touched). I'll keep game logic untouched and only swap presentation + headers, so multiplayer protocols stay intact.
-- Theming via CSS variables on a wrapper means components that read tokens at module scope (none currently) would need updating — verified none do.
+After approval I will implement everything above in one pass.

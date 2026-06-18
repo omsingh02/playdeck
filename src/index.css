@@ -214,6 +214,23 @@
   .font-chalk { font-family: 'Caveat', cursive; }
   .font-pixel { font-family: 'Press Start 2P', monospace; letter-spacing: -0.02em; }
   .font-hand { font-family: 'Patrick Hand', cursive; }
+
+  /* Battleship animations */
+  .animate-bs-ping {
+    animation: bs-ping 0.9s cubic-bezier(0, 0, 0.2, 1) infinite;
+  }
+  @keyframes bs-ping {
+    0%   { transform: scale(0.4); opacity: 1; box-shadow: 0 0 0 0 hsl(180 100% 60% / 0.6); }
+    80%  { transform: scale(1.6); opacity: 0.2; box-shadow: 0 0 0 14px hsl(180 100% 60% / 0); }
+    100% { transform: scale(1.6); opacity: 0; }
+  }
+  .animate-bs-flash {
+    animation: bs-flash 0.35s ease-out;
+  }
+  @keyframes bs-flash {
+    from { opacity: 0; transform: translateY(-4px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
