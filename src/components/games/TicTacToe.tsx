@@ -115,7 +115,7 @@ const Cell = memo(({ index, value, preview, winning, disabled, onClick }: CellPr
         {value === "X" && <ChalkX seed={index} />}
         {value === "O" && <ChalkO seed={index} />}
         {!value && preview && (
-          <g opacity={0} className="group-hover:opacity-30 transition-opacity duration-200">
+          <g opacity={0} className="ttt-preview transition-opacity duration-200">
             {preview === "X" ? (
               <g className="chalk-stroke chalk-x" strokeWidth={5}>
                 <line x1="22" y1="22" x2="78" y2="78" />
@@ -127,6 +127,8 @@ const Cell = memo(({ index, value, preview, winning, disabled, onClick }: CellPr
           </g>
         )}
       </svg>
+      {/* Press ripple — only visible on tap */}
+      <span aria-hidden className="ttt-press pointer-events-none absolute inset-1 rounded-md" />
       {winning && (
         <span className="absolute inset-0 rounded-md" style={{ boxShadow: "inset 0 0 0 2px rgba(255,255,200,0.35)" }} />
       )}
