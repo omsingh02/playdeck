@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { Copy, Check, Loader2, Wifi, WifiOff, Home, Share2 } from "lucide-react";
+import { Copy, Check, Loader2, Wifi, WifiOff, ArrowLeft, Share2, AlertCircle } from "lucide-react";
+import { toast } from "@/hooks/use-toast";
 
 type ConnectionStatus = "disconnected" | "connecting" | "hosting" | "connected" | "reconnecting";
 
@@ -20,6 +21,12 @@ interface GameLobbyProps {
   disconnect: () => void;
 }
 
+// Matches the host alphabet in usePeer — excludes confusing 0/O/1/I.
+const CODE_ALPHABET = /[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]/g;
+const haptic = (ms: number | number[] = 8) => {
+  try { navigator.vibrate?.(ms); } catch { /* noop */ }
+};
+
 export function GameLobby({
   gameName,
   onGameStart,
@@ -36,188 +43,335 @@ export function GameLobby({
   const [joinCode, setJoinCode] = useState("");
   const [copied, setCopied] = useState(false);
   const [mode, setMode] = useState<"select" | "host" | "join">("select");
+  const prevStatusRef = useRef<ConnectionStatus>(status);
+
+  // Detect silent failures: when a connect/host attempt drops back to disconnected,
+  // surface a toast and return to the select screen.
+  useEffect(() => {
+    const prev = prevStatusRef.current;
+    prevStatusRef.current = status;
+    if (prev === "connecting" && status === "disconnected") {
+      if (mode === "host") {
+        toast({
+          title: "Couldn't create room",
+          description: "Check your connection and try again.",
+          variant: "destructive",
+        });
+      } else if (mode === "join") {
+        toast({
+          title: "Couldn't join game",
+          description: "Double-check the code, or ask the host to retry.",
+          variant: "destructive",
+        });
+      }
+      setMode("select");
+    }
+    if (prev !== "connected" && status === "connected") haptic([12, 40, 12]);
+  }, [status, mode]);
 
   const handleHost = () => {
+    haptic(6);
     setMode("host");
     hostGame();
   };
 
+  const sanitize = (raw: string) =>
+    raw.toUpperCase().match(CODE_ALPHABET)?.join("").slice(0, 4) ?? "";
+
   const handleJoin = () => {
-    if (joinCode.length === 4) joinGame(joinCode);
+    if (joinCode.length !== 4) return;
+    haptic(6);
+    joinGame(joinCode);
   };
 
   const copyCode = async () => {
     if (!peerId) return;
+    haptic(8);
+    const shareText = `Join my ${gameName} game — code: ${peerId}`;
     try {
-      if (navigator.share) {
-        await navigator.share({
-          title: `Join my ${gameName} game`,
-          text: `Code: ${peerId}`,
-        });
+      if (typeof navigator !== "undefined" && "share" in navigator) {
+        await navigator.share({ title: `${gameName} invite`, text: shareText });
         return;
       }
-    } catch { /* fallback to clipboard */ }
+    } catch { /* user cancelled or share failed — fall through to clipboard */ }
     try {
       await navigator.clipboard.writeText(peerId);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch { /* ignore */ }
+    } catch {
+      toast({ title: "Copy failed", description: "Long-press the code to copy it manually." });
+    }
   };
 
   const startGame = () => {
+    haptic(10);
     sendData({ type: "start" });
     onGameStart();
   };
 
-  const screen = "min-h-screen flex flex-col items-center justify-center p-6";
+  const screen = "min-h-[100dvh] flex flex-col";
+  const safePad = { paddingTop: "max(env(safe-area-inset-top), 1rem)" };
 
-  if (status === "connected") {
+  // -------- Connected --------
+  if (status === "connected" || status === "reconnecting") {
+    const reconnecting = status === "reconnecting";
     return (
       <div className={screen}>
-        <div className="w-full max-w-sm space-y-6 text-center animate-fade-in-up">
-          <div className="w-16 h-16 mx-auto rounded-2xl bg-primary/20 border border-primary/50 flex items-center justify-center box-glow">
-            <Wifi className="w-8 h-8 text-primary" />
+        <Header onBack={() => { disconnect(); }} label="Leave room" />
+        <div className="flex-1 flex items-center justify-center px-6 pb-8">
+          <div className="w-full max-w-sm space-y-7 text-center animate-slide-in-bottom">
+            <div className={cn(
+              "w-20 h-20 mx-auto rounded-3xl border flex items-center justify-center transition-colors",
+              reconnecting
+                ? "bg-destructive/15 border-destructive/40"
+                : "bg-primary/15 border-primary/40 box-glow"
+            )}>
+              {reconnecting
+                ? <Loader2 className="w-9 h-9 text-destructive animate-spin" />
+                : <Wifi className="w-9 h-9 text-primary" />}
+            </div>
+            <div>
+              <h2 className="font-display text-2xl font-bold mb-1.5">
+                {reconnecting ? "Reconnecting…" : "Connected"}
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                {reconnecting
+                  ? "Hang tight — trying to restore the link."
+                  : isHost ? "Your friend just joined." : "You're in the room."}
+              </p>
+            </div>
+
+            {!reconnecting && (
+              <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+                <span className="relative flex h-2 w-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-primary" />
+                </span>
+                Live · peer-to-peer
+              </div>
+            )}
+
+            {isHost ? (
+              <Button onClick={startGame} className="w-full min-h-14 text-base" size="lg" disabled={reconnecting}>
+                Start Game
+              </Button>
+            ) : (
+              <p className="text-sm text-muted-foreground animate-pulse">
+                {reconnecting ? "Waiting on the host…" : "Waiting for host to start…"}
+              </p>
+            )}
+
+            <Button variant="ghost" onClick={disconnect} className="min-h-12">
+              Disconnect
+            </Button>
           </div>
-          <div>
-            <h2 className="font-display text-2xl font-bold text-glow mb-2">Connected!</h2>
-            <p className="text-muted-foreground">
-              {isHost ? "Player joined your game" : "You joined the game"}
-            </p>
-          </div>
-          <div className="flex items-center justify-center gap-2">
-            <span className="relative flex h-2.5 w-2.5">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75" />
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-primary" />
-            </span>
-            <span className="text-xs text-muted-foreground">Live connection</span>
-          </div>
-          {isHost ? (
-            <Button onClick={startGame} className="w-full" size="lg">Start Game</Button>
-          ) : (
-            <p className="text-sm text-muted-foreground animate-pulse">Waiting for host to start...</p>
-          )}
-          <Button variant="ghost" onClick={disconnect}>Disconnect</Button>
         </div>
       </div>
     );
   }
 
+  // -------- Host: code displayed --------
   if (mode === "host" && status === "hosting") {
     return (
       <div className={screen}>
-        <div className="w-full max-w-sm space-y-6 text-center animate-fade-in-up">
-          <h2 className="font-display text-2xl font-bold">Share Code</h2>
-          <p className="text-muted-foreground">Give this code to your friend</p>
-
-          <button onClick={copyCode} className="w-full flex items-center justify-center gap-3">
-            <div className="flex gap-2">
-              {(peerId || "____").split("").map((char, i) => (
-                <div
-                  key={i}
-                  className={cn(
-                    "w-14 h-16 rounded-xl border-2 border-primary/50 bg-card",
-                    "flex items-center justify-center font-display text-3xl font-bold text-primary",
-                    "transition-all duration-200 hover:border-primary box-glow animate-fade-in-up"
-                  )}
-                  style={{ animationDelay: `${i * 80}ms` }}
-                >
-                  {char}
-                </div>
-              ))}
+        <Header onBack={() => { disconnect(); setMode("select"); }} label="Cancel" />
+        <div className="flex-1 flex items-center justify-center px-5 pb-8">
+          <div className="w-full max-w-sm space-y-7 text-center animate-slide-in-bottom">
+            <div>
+              <h2 className="font-display text-2xl font-bold mb-1.5">Share this code</h2>
+              <p className="text-sm text-muted-foreground">
+                Tap to {typeof navigator !== "undefined" && "share" in navigator ? "share" : "copy"} — your friend taps Join and enters it.
+              </p>
             </div>
-            <div className="ml-1">
-              {copied ? <Check className="w-5 h-5 text-success" /> : (
-                typeof navigator !== "undefined" && "share" in navigator
-                  ? <Share2 className="w-5 h-5 text-muted-foreground" />
-                  : <Copy className="w-5 h-5 text-muted-foreground" />
-              )}
-            </div>
-          </button>
 
-          <div className="flex items-center gap-2 justify-center text-muted-foreground">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-accent" />
-            </span>
-            <span className="text-sm">Waiting for player...</span>
+            <button
+              onClick={copyCode}
+              aria-label={`Share game code ${peerId ?? "loading"}`}
+              className="w-full flex items-center justify-center gap-3 rounded-2xl p-2 -m-2 active:scale-[0.98] transition-transform"
+              style={{ touchAction: "manipulation", WebkitTapHighlightColor: "transparent" }}
+            >
+              <div className="flex gap-2">
+                {(peerId || "____").split("").map((char, i) => (
+                  <div
+                    key={i}
+                    className={cn(
+                      "w-[clamp(48px,14vw,60px)] h-[clamp(56px,16vw,68px)] rounded-xl border-2 border-primary/50 bg-card",
+                      "flex items-center justify-center font-display text-3xl font-bold text-primary tabular-nums",
+                      "transition-all duration-200 box-glow animate-fade-in-up"
+                    )}
+                    style={{ animationDelay: `${i * 80}ms` }}
+                  >
+                    {char}
+                  </div>
+                ))}
+              </div>
+              <div className="ml-1 shrink-0">
+                {copied ? <Check className="w-5 h-5 text-success" /> : (
+                  typeof navigator !== "undefined" && "share" in navigator
+                    ? <Share2 className="w-5 h-5 text-muted-foreground" />
+                    : <Copy className="w-5 h-5 text-muted-foreground" />
+                )}
+              </div>
+            </button>
+
+            <div className="flex items-center gap-2 justify-center text-muted-foreground">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-accent" />
+              </span>
+              <span className="text-sm">Waiting for player…</span>
+            </div>
+
+            <Button
+              variant="ghost"
+              onClick={() => { disconnect(); setMode("select"); }}
+              className="min-h-12"
+            >
+              Cancel
+            </Button>
           </div>
-
-          <Button variant="ghost" onClick={() => { disconnect(); setMode("select"); }}>Cancel</Button>
         </div>
       </div>
     );
   }
 
+  // -------- Host: still spinning up (connecting → hosting) --------
+  if (mode === "host" && status === "connecting") {
+    return <ConnectingScreen label="Creating room…" onCancel={() => { disconnect(); setMode("select"); }} />;
+  }
+
+  // -------- Join --------
   if (mode === "join") {
+    const connecting = status === "connecting";
     return (
       <div className={screen}>
-        <div className="w-full max-w-sm space-y-6 animate-fade-in-up">
-          <div className="text-center">
-            <h2 className="font-display text-2xl font-bold mb-2">Join Game</h2>
-            <p className="text-muted-foreground">Enter your friend's code</p>
+        <Header onBack={() => { disconnect(); setMode("select"); setJoinCode(""); }} label="Back" />
+        <div className="flex-1 flex items-center justify-center px-6 pb-8">
+          <div className="w-full max-w-sm space-y-6 animate-slide-in-bottom">
+            <div className="text-center">
+              <h2 className="font-display text-2xl font-bold mb-1.5">Enter the code</h2>
+              <p className="text-sm text-muted-foreground">Four characters from your friend.</p>
+            </div>
+
+            <Input
+              value={joinCode}
+              onChange={(e) => setJoinCode(sanitize(e.target.value))}
+              placeholder="ABCD"
+              inputMode="text"
+              autoCapitalize="characters"
+              autoCorrect="off"
+              autoComplete="one-time-code"
+              spellCheck={false}
+              autoFocus
+              disabled={connecting}
+              aria-label="Game code"
+              className="text-center text-3xl font-display font-bold tracking-[0.4em] h-16 uppercase"
+              maxLength={4}
+              onKeyDown={(e) => { if (e.key === "Enter") handleJoin(); }}
+            />
+
+            <Button
+              onClick={handleJoin}
+              disabled={joinCode.length !== 4 || connecting}
+              className="w-full min-h-14 text-base"
+              size="lg"
+            >
+              {connecting ? (<><Loader2 className="w-5 h-5 animate-spin mr-2" />Connecting…</>) : "Join Game"}
+            </Button>
+
+            <p className="text-[11px] text-muted-foreground/70 text-center flex items-center justify-center gap-1.5">
+              <AlertCircle className="w-3 h-3" />
+              Codes are case-insensitive. No 0, O, 1 or I.
+            </p>
           </div>
-
-          <Input
-            value={joinCode}
-            onChange={(e) => setJoinCode(e.target.value.toUpperCase().slice(0, 4))}
-            placeholder="ABCD"
-            inputMode="text"
-            autoCapitalize="characters"
-            autoFocus
-            className="text-center text-3xl font-display font-bold tracking-[0.3em] h-16 uppercase"
-            maxLength={4}
-          />
-
-          <Button onClick={handleJoin} disabled={joinCode.length !== 4 || status === "connecting"} className="w-full" size="lg">
-            {status === "connecting" ? (<><Loader2 className="w-5 h-5 animate-spin mr-2" />Connecting...</>) : "Join"}
-          </Button>
-
-          <Button variant="ghost" onClick={() => setMode("select")} className="w-full">Back</Button>
         </div>
       </div>
     );
   }
 
+  // -------- Select --------
   return (
-    <div className="min-h-screen flex flex-col">
-      <header className="flex items-center p-4">
-        <Button variant="ghost" size="icon" onClick={onBack}>
-          <Home className="w-5 h-5" />
+    <div className={screen}>
+      <header className="flex items-center px-3 pb-2" style={safePad}>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={onBack}
+          aria-label="Back to game list"
+          className="min-h-11 min-w-11"
+        >
+          <ArrowLeft className="w-5 h-5" />
         </Button>
       </header>
 
-      <div className="flex-1 flex flex-col items-center justify-center p-6">
-        <div className="w-full max-w-sm space-y-6 animate-fade-in-up">
-          <div className="text-center mb-8">
-            <h2 className="font-display text-3xl font-bold text-glow mb-2">{gameName}</h2>
-            <p className="text-muted-foreground">How do you want to play?</p>
+      <div className="flex-1 flex flex-col items-center justify-center px-6 pb-10">
+        <div className="w-full max-w-sm space-y-5 animate-slide-in-bottom">
+          <div className="text-center mb-6">
+            <h2 className="font-display text-3xl font-bold text-glow mb-1.5">{gameName}</h2>
+            <p className="text-sm text-muted-foreground">How do you want to play?</p>
           </div>
 
-          <Button onClick={handleHost} variant="game" className="w-full h-20 text-lg" disabled={status === "connecting"}>
-            <div className="flex flex-col items-start">
+          <Button onClick={handleHost} variant="game" className="w-full h-20 text-lg justify-start px-5" disabled={status === "connecting"}>
+            <div className="flex flex-col items-start text-left">
               <span className="font-display font-bold">Host Game</span>
-              <span className="text-sm text-muted-foreground font-normal">Create a room & invite a friend</span>
+              <span className="text-xs text-muted-foreground font-normal mt-0.5">Create a room & invite a friend</span>
             </div>
           </Button>
 
-          <Button onClick={() => setMode("join")} variant="game" className="w-full h-20 text-lg">
-            <div className="flex flex-col items-start">
+          <Button onClick={() => setMode("join")} variant="game" className="w-full h-20 text-lg justify-start px-5">
+            <div className="flex flex-col items-start text-left">
               <span className="font-display font-bold">Join Game</span>
-              <span className="text-sm text-muted-foreground font-normal">Enter a friend's code</span>
+              <span className="text-xs text-muted-foreground font-normal mt-0.5">Enter a friend's code</span>
             </div>
           </Button>
 
-          <div className="relative">
+          <div className="relative py-1">
             <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-border" /></div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-background px-2 text-muted-foreground">or</span>
+            <div className="relative flex justify-center text-[10px] tracking-[0.2em] uppercase">
+              <span className="bg-background px-3 text-muted-foreground/70">or</span>
             </div>
           </div>
 
           <Button onClick={onLocalPlay} variant="outline" className="w-full h-14">
             <WifiOff className="w-5 h-5 mr-2" />
-            Pass & Play (Offline)
+            Pass &amp; Play (Offline)
           </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Header({ onBack, label }: { onBack: () => void; label: string }) {
+  return (
+    <header
+      className="flex items-center px-3 pb-2"
+      style={{ paddingTop: "max(env(safe-area-inset-top), 1rem)" }}
+    >
+      <Button
+        variant="ghost"
+        size="icon"
+        onClick={onBack}
+        aria-label={label}
+        className="min-h-11 min-w-11"
+      >
+        <ArrowLeft className="w-5 h-5" />
+      </Button>
+    </header>
+  );
+}
+
+function ConnectingScreen({ label, onCancel }: { label: string; onCancel: () => void }) {
+  return (
+    <div className="min-h-[100dvh] flex flex-col">
+      <Header onBack={onCancel} label="Cancel" />
+      <div className="flex-1 flex items-center justify-center px-6 pb-8">
+        <div className="text-center space-y-5 animate-slide-in-bottom">
+          <div className="w-16 h-16 mx-auto rounded-2xl bg-primary/10 border border-primary/30 flex items-center justify-center">
+            <Loader2 className="w-7 h-7 text-primary animate-spin" />
+          </div>
+          <p className="text-sm text-muted-foreground">{label}</p>
+          <Button variant="ghost" onClick={onCancel} className="min-h-12">Cancel</Button>
         </div>
       </div>
     </div>
