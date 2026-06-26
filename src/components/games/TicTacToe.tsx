@@ -82,15 +82,32 @@ interface CellProps {
   onClick: (i: number) => void;
 }
 const Cell = memo(({ index, value, preview, winning, disabled, onClick }: CellProps) => {
+  const firedRef = useRef(false);
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (disabled) return;
+    // Fire immediately on press — kills 300ms tap delay and feels instant.
+    // Guard against the synthetic click that follows.
+    firedRef.current = true;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    onClick(index);
+  };
+  const handleClick = () => {
+    if (firedRef.current) { firedRef.current = false; return; }
+    if (disabled) return;
+    onClick(index);
+  };
   return (
     <button
-      onClick={() => onClick(index)}
+      onPointerDown={handlePointerDown}
+      onClick={handleClick}
       disabled={disabled}
       aria-label={`Cell ${index + 1}${value ? `, ${value}` : ", empty"}`}
+      style={{ touchAction: "manipulation", WebkitTapHighlightColor: "transparent", minHeight: 56 }}
       className={cn(
-        "relative aspect-square w-full group select-none",
-        "transition-transform duration-150",
-        !disabled && "active:scale-[0.97] hover:scale-[1.01] cursor-pointer",
+        "relative aspect-square w-full group select-none ttt-cell",
+        "transition-transform duration-100 ease-out",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f4f1e8]/40 rounded-md",
+        !disabled && "active:scale-[0.92] hover:scale-[1.02] cursor-pointer",
         disabled && !value && "cursor-not-allowed",
       )}
     >
@@ -98,7 +115,7 @@ const Cell = memo(({ index, value, preview, winning, disabled, onClick }: CellPr
         {value === "X" && <ChalkX seed={index} />}
         {value === "O" && <ChalkO seed={index} />}
         {!value && preview && (
-          <g opacity={0} className="group-hover:opacity-30 transition-opacity duration-200">
+          <g opacity={0} className="ttt-preview transition-opacity duration-200">
             {preview === "X" ? (
               <g className="chalk-stroke chalk-x" strokeWidth={5}>
                 <line x1="22" y1="22" x2="78" y2="78" />
@@ -110,6 +127,8 @@ const Cell = memo(({ index, value, preview, winning, disabled, onClick }: CellPr
           </g>
         )}
       </svg>
+      {/* Press ripple — only visible on tap */}
+      <span aria-hidden className="ttt-press pointer-events-none absolute inset-1 rounded-md" />
       {winning && (
         <span className="absolute inset-0 rounded-md" style={{ boxShadow: "inset 0 0 0 2px rgba(255,255,200,0.35)" }} />
       )}
@@ -219,6 +238,9 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, l
   const handleCellClick = useCallback((index: number) => {
     if (board[index] || winner || (isOnline && !isMyTurn)) return;
     playMove();
+    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+      try { navigator.vibrate?.(8); } catch { /* no-op */ }
+    }
     spawnDust(index);
     const newBoard = [...board];
     newBoard[index] = currentPlayer;
@@ -352,7 +374,7 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, l
               )}
             </svg>
 
-            <div className="grid grid-cols-3 gap-0">
+            <div className="grid grid-cols-3 gap-1 sm:gap-1.5" style={{ touchAction: "manipulation" }}>
               {board.map((cell, index) => (
                 <div key={index} className="relative">
                   <Cell
