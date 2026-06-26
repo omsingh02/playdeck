@@ -374,7 +374,7 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, l
               )}
             </svg>
 
-            <div className="grid grid-cols-3 gap-0">
+            <div className="grid grid-cols-3 gap-1 sm:gap-1.5" style={{ touchAction: "manipulation" }}>
               {board.map((cell, index) => (
                 <div key={index} className="relative">
                   <Cell
