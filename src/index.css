@@ -264,6 +264,18 @@
     0%   { opacity: 0.7; transform: translate(0,0) scale(1); }
     100% { opacity: 0; transform: translate(var(--dx,0), var(--dy,10px)) scale(0.3); }
   }
+  /* Touch UX — instant, tactile feel */
+  .ttt-cell { -webkit-user-select: none; user-select: none; }
+  .ttt-press {
+    background: radial-gradient(circle at center, rgba(244,241,232,0.22), rgba(244,241,232,0) 65%);
+    opacity: 0; transform: scale(0.6);
+    transition: opacity 240ms ease-out, transform 240ms ease-out;
+  }
+  .ttt-cell:active .ttt-press { opacity: 1; transform: scale(1); transition-duration: 60ms; }
+  /* Only show ghost preview where real hover exists (desktop with mouse) */
+  @media (hover: hover) and (pointer: fine) {
+    .ttt-cell:hover .ttt-preview { opacity: 0.3; }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
