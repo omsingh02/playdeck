@@ -82,15 +82,32 @@ interface CellProps {
   onClick: (i: number) => void;
 }
 const Cell = memo(({ index, value, preview, winning, disabled, onClick }: CellProps) => {
+  const firedRef = useRef(false);
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (disabled) return;
+    // Fire immediately on press — kills 300ms tap delay and feels instant.
+    // Guard against the synthetic click that follows.
+    firedRef.current = true;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    onClick(index);
+  };
+  const handleClick = () => {
+    if (firedRef.current) { firedRef.current = false; return; }
+    if (disabled) return;
+    onClick(index);
+  };
   return (
     <button
-      onClick={() => onClick(index)}
+      onPointerDown={handlePointerDown}
+      onClick={handleClick}
       disabled={disabled}
       aria-label={`Cell ${index + 1}${value ? `, ${value}` : ", empty"}`}
+      style={{ touchAction: "manipulation", WebkitTapHighlightColor: "transparent", minHeight: 56 }}
       className={cn(
-        "relative aspect-square w-full group select-none",
-        "transition-transform duration-150",
-        !disabled && "active:scale-[0.97] hover:scale-[1.01] cursor-pointer",
+        "relative aspect-square w-full group select-none ttt-cell",
+        "transition-transform duration-100 ease-out",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f4f1e8]/40 rounded-md",
+        !disabled && "active:scale-[0.92] hover:scale-[1.02] cursor-pointer",
         disabled && !value && "cursor-not-allowed",
       )}
     >
