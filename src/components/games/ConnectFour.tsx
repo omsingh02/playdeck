@@ -1,7 +1,7 @@
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { RotateCcw, Home, Trophy } from "lucide-react";
+import { RotateCcw, ArrowLeft, Trophy } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
 
@@ -10,9 +10,11 @@ type Board = Player[][];
 
 const ROWS = 6;
 const COLS = 7;
+const P1 = "#fbbf24"; // gold
+const P2 = "#ef4444"; // crimson
 
 interface GameMessage {
-  type: "move" | "reset" | "start";
+  type: "move" | "reset";
   col?: number;
   row?: number;
   player?: Player;
@@ -26,292 +28,281 @@ interface ConnectFourProps {
   lastMessage?: unknown;
 }
 
+function emptyBoard(): Board {
+  return Array.from({ length: ROWS }, () => Array<Player>(COLS).fill(null));
+}
+
+function checkWin(b: Board, row: number, col: number, p: Player): [number, number][] | null {
+  const dirs = [[0, 1], [1, 0], [1, 1], [1, -1]];
+  for (const [dr, dc] of dirs) {
+    const cells: [number, number][] = [[row, col]];
+    for (let i = 1; i < 4; i++) {
+      const r = row + dr * i, c = col + dc * i;
+      if (r < 0 || r >= ROWS || c < 0 || c >= COLS || b[r][c] !== p) break;
+      cells.push([r, c]);
+    }
+    for (let i = 1; i < 4; i++) {
+      const r = row - dr * i, c = col - dc * i;
+      if (r < 0 || r >= ROWS || c < 0 || c >= COLS || b[r][c] !== p) break;
+      cells.push([r, c]);
+    }
+    if (cells.length >= 4) return cells;
+  }
+  return null;
+}
+
+// Solid plastic-clack via WebAudio
+function useClack() {
+  const ctxRef = useRef<AudioContext | null>(null);
+  return useCallback((row: number) => {
+    try {
+      const ctx = ctxRef.current ?? (ctxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)());
+      if (ctx.state === "suspended") ctx.resume();
+      const t = ctx.currentTime;
+      // Knock
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(180 - row * 8, t);
+      osc.frequency.exponentialRampToValueAtTime(60, t + 0.12);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.35, t + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t); osc.stop(t + 0.18);
+      // Click
+      const buf = ctx.createBuffer(1, 1100, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 3);
+      const src = ctx.createBufferSource(); src.buffer = buf;
+      const ng = ctx.createGain(); ng.gain.value = 0.12;
+      src.connect(ng).connect(ctx.destination); src.start(t);
+    } catch { /* noop */ }
+  }, []);
+}
+
 export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData, lastMessage }: ConnectFourProps) {
-  const [board, setBoard] = useState<Board>(() => 
-    Array(ROWS).fill(null).map(() => Array(COLS).fill(null))
-  );
+  const [board, setBoard] = useState<Board>(emptyBoard);
   const [currentPlayer, setCurrentPlayer] = useState<1 | 2>(1);
   const [winner, setWinner] = useState<Player>(null);
-  const [winningCells, setWinningCells] = useState<[number, number][]>([]);
-  const [hoverColumn, setHoverColumn] = useState<number | null>(null);
-  const [scores, setScores] = useState({ 1: 0, 2: 0, draws: 0 });
-  const { playMove, playWin, playLose, playDraw, playClick } = useGameEffects();
+  const [winCells, setWinCells] = useState<[number, number][]>([]);
+  const [hoverCol, setHoverCol] = useState<number | null>(null);
+  const [scores, setScores] = useState({ 1: 0, 2: 0, d: 0 });
+  const [dropAnim, setDropAnim] = useState<{ row: number; col: number; player: 1 | 2 } | null>(null);
+  const { playWin, playLose, playDraw } = useGameEffects();
+  const clack = useClack();
   useAmbientMusic(true, "upbeat");
-  const prevWinnerRef = useRef<Player>(null);
+  const prevWinner = useRef<Player>(null);
 
   const myPlayer: 1 | 2 = isOnline ? (isHost ? 1 : 2) : currentPlayer;
   const isMyTurn = !isOnline || currentPlayer === myPlayer;
 
-  const checkWinner = useCallback((board: Board, row: number, col: number, player: Player): [number, number][] | null => {
-    const directions = [
-      [0, 1], [1, 0], [1, 1], [1, -1],
-    ];
-
-    for (const [dr, dc] of directions) {
-      const cells: [number, number][] = [[row, col]];
-      for (let i = 1; i < 4; i++) {
-        const r = row + dr * i;
-        const c = col + dc * i;
-        if (r >= 0 && r < ROWS && c >= 0 && c < COLS && board[r][c] === player) {
-          cells.push([r, c]);
-        } else break;
-      }
-      for (let i = 1; i < 4; i++) {
-        const r = row - dr * i;
-        const c = col - dc * i;
-        if (r >= 0 && r < ROWS && c >= 0 && c < COLS && board[r][c] === player) {
-          cells.push([r, c]);
-        } else break;
-      }
-      if (cells.length >= 4) return cells;
-    }
-
-    return null;
+  const lowestRow = useCallback((b: Board, col: number) => {
+    for (let r = ROWS - 1; r >= 0; r--) if (b[r][col] === null) return r;
+    return -1;
   }, []);
+
+  const applyMove = useCallback((col: number, player: 1 | 2, fromNet = false): boolean => {
+    const row = lowestRow(board, col);
+    if (row === -1 || winner) return false;
+    const next = board.map(r => [...r]);
+    next[row][col] = player;
+    setBoard(next);
+    setDropAnim({ row, col, player });
+    clack(row);
+    const win = checkWin(next, row, col, player);
+    if (win) {
+      setTimeout(() => {
+        setWinner(player);
+        setWinCells(win);
+      }, 380);
+    } else {
+      setCurrentPlayer(player === 1 ? 2 : 1);
+    }
+    if (!fromNet && isOnline && sendData) sendData({ type: "move", col, row, player });
+    return true;
+  }, [board, winner, isOnline, sendData, lowestRow, clack]);
 
   useEffect(() => {
     if (!isOnline || !lastMessage) return;
     const msg = lastMessage as GameMessage;
-    if (msg.type === "move" && msg.col !== undefined && msg.row !== undefined && msg.player) {
-      setBoard((prev) => {
-        const newBoard = prev.map((r) => [...r]);
-        newBoard[msg.row!][msg.col!] = msg.player!;
-        const winCells = checkWinner(newBoard, msg.row!, msg.col!, msg.player!);
-        if (winCells) {
-          setWinner(msg.player!);
-          setWinningCells(winCells);
-        }
-        return newBoard;
-      });
-      setCurrentPlayer((prev) => (prev === 1 ? 2 : 1));
+    if (msg.type === "move" && msg.col !== undefined && msg.player) {
+      applyMove(msg.col, msg.player as 1 | 2, true);
     } else if (msg.type === "reset") {
-      setBoard(Array(ROWS).fill(null).map(() => Array(COLS).fill(null)));
-      setCurrentPlayer(1);
-      setWinner(null);
-      setWinningCells([]);
+      resetGame(true);
     }
-  }, [lastMessage, isOnline, checkWinner]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastMessage]);
 
-  const getLowestEmptyRow = (col: number): number => {
-    for (let row = ROWS - 1; row >= 0; row--) {
-      if (board[row][col] === null) return row;
-    }
-    return -1;
-  };
-
-  const handleColumnClick = (col: number) => {
-    if (winner || (isOnline && !isMyTurn)) return;
-    const row = getLowestEmptyRow(col);
-    if (row === -1) return;
-    playMove();
-    const newBoard = board.map((r) => [...r]);
-    newBoard[row][col] = currentPlayer;
-    setBoard(newBoard);
-    if (isOnline && sendData) {
-      sendData({ type: "move", col, row, player: currentPlayer });
-    }
-    const winCells = checkWinner(newBoard, row, col, currentPlayer);
-    if (winCells) {
-      setWinner(currentPlayer);
-      setWinningCells(winCells);
-    } else {
-      setCurrentPlayer(currentPlayer === 1 ? 2 : 1);
-    }
-  };
-
-  const isDraw = !winner && board.every((row) => row.every((cell) => cell !== null));
+  const isDraw = !winner && board.every(r => r.every(c => c !== null));
 
   useEffect(() => {
-    if (winner && winner !== prevWinnerRef.current) {
-      setScores((s) => ({ ...s, [winner]: s[winner as 1 | 2] + 1 }));
-      if (isOnline) {
-        winner === myPlayer ? playWin() : playLose();
-      } else {
-        playWin();
-      }
-    } else if (isDraw && !prevWinnerRef.current) {
-      setScores((s) => ({ ...s, draws: s.draws + 1 }));
+    if (winner && winner !== prevWinner.current) {
+      setScores(s => ({ ...s, [winner]: (s as any)[winner] + 1 }));
+      if (isOnline) (winner === myPlayer ? playWin : playLose)();
+      else playWin();
+    } else if (isDraw && !prevWinner.current) {
+      setScores(s => ({ ...s, d: s.d + 1 }));
       playDraw();
     }
-    prevWinnerRef.current = winner;
+    prevWinner.current = winner;
   }, [winner, isDraw, isOnline, myPlayer, playWin, playLose, playDraw]);
 
-  const resetGame = () => {
-    playClick();
-    prevWinnerRef.current = null;
-    setBoard(Array(ROWS).fill(null).map(() => Array(COLS).fill(null)));
+  const resetGame = useCallback((fromNet = false) => {
+    prevWinner.current = null;
+    setBoard(emptyBoard());
     setCurrentPlayer(1);
     setWinner(null);
-    setWinningCells([]);
-    if (isOnline && sendData) {
-      sendData({ type: "reset" });
-    }
+    setWinCells([]);
+    setDropAnim(null);
+    if (!fromNet && isOnline && sendData) sendData({ type: "reset" });
+  }, [isOnline, sendData]);
+
+  const handleCol = (col: number) => {
+    if (winner || !isMyTurn) return;
+    applyMove(col, currentPlayer);
   };
 
-  const isWinningCell = (row: number, col: number) => {
-    return winningCells.some(([r, c]) => r === row && c === col);
-  };
+  const winSet = useMemo(() => new Set(winCells.map(([r, c]) => `${r}-${c}`)), [winCells]);
 
   return (
-    <div className="min-h-screen bg-hero-gradient bg-dot-grid flex flex-col">
+    <div className="vh-fit flex flex-col items-center" style={{ paddingTop: "env(safe-area-inset-top)" }}>
       {/* Header */}
-      <header className="flex items-center justify-between p-4">
-        <Button variant="ghost" size="icon" onClick={onBack}>
-          <Home className="w-5 h-5" />
+      <header className="w-full px-3 pt-2 pb-1 flex items-center justify-between shrink-0">
+        <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back" className="h-11 w-11 rounded-full">
+          <ArrowLeft className="w-5 h-5" />
         </Button>
-        <h1 className="font-display font-bold text-xl">Connect Four</h1>
-        <Button variant="ghost" size="icon" onClick={resetGame}>
+        <h1 className="font-bold text-base tracking-wide uppercase" style={{ fontFamily: "Fredoka, sans-serif" }}>
+          Connect Four
+        </h1>
+        <Button variant="ghost" size="icon" onClick={() => resetGame()} aria-label="Reset" className="h-11 w-11 rounded-full">
           <RotateCcw className="w-5 h-5" />
         </Button>
       </header>
 
-      {/* Score Tracker */}
-      <div className="flex items-center justify-center gap-4 px-4 mb-2">
-        <div className={cn(
-          "flex items-center gap-2 px-3 py-1.5 rounded-lg border text-sm font-medium",
-          "bg-primary/10 border-primary/30 text-primary"
-        )}>
-          <span className="w-3 h-3 rounded-full bg-primary" />
-          <span>{scores[1]}</span>
+      {/* Score strip */}
+      <div className="flex items-center gap-3 px-3 py-1.5 rounded-full bg-black/30 border border-white/10 backdrop-blur-sm mb-2">
+        <ScorePill color={P1} active={!winner && currentPlayer === 1} label={isOnline && myPlayer === 1 ? "YOU" : "P1"} score={scores[1]} />
+        <div className="flex items-center gap-1 text-xs text-white/60">
+          <Trophy className="w-3 h-3" /> {scores.d}
         </div>
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-border text-sm text-muted-foreground">
-          <Trophy className="w-3.5 h-3.5" />
-          <span>{scores.draws}</span>
-        </div>
-        <div className={cn(
-          "flex items-center gap-2 px-3 py-1.5 rounded-lg border text-sm font-medium",
-          "bg-accent/10 border-accent/30 text-accent"
-        )}>
-          <span className="w-3 h-3 rounded-full bg-accent" />
-          <span>{scores[2]}</span>
-        </div>
+        <ScorePill color={P2} active={!winner && currentPlayer === 2} label={isOnline && myPlayer === 2 ? "YOU" : "P2"} score={scores[2]} />
       </div>
 
-      {/* Online indicator */}
-      {isOnline && (
-        <div className="text-center mb-1">
-          <span className={cn(
-            "text-xs px-3 py-1 rounded-full inline-flex items-center gap-1.5",
-            isHost ? "bg-primary/20 text-primary" : "bg-accent/20 text-accent"
-          )}>
-            <span className="relative flex h-1.5 w-1.5">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-current opacity-75" />
-              <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-current" />
-            </span>
-            You are Player {myPlayer}
-          </span>
-        </div>
-      )}
-
-      {/* Game Status */}
-      <div className="text-center py-3">
+      {/* Status */}
+      <div className="h-7 text-sm font-semibold tracking-wide">
         {winner ? (
-          <p className="text-2xl font-display font-bold animate-bounce-in">
-            <span className={cn(
-              winner === 1 ? "text-primary text-glow" : "text-accent text-glow-accent"
-            )}>
-              {isOnline ? (winner === myPlayer ? "You win! 🎉" : "You lose!") : `Player ${winner} wins!`}
-            </span>
-          </p>
+          <span style={{ color: winner === 1 ? P1 : P2 }}>
+            {isOnline ? (winner === myPlayer ? "YOU WIN" : "YOU LOSE") : `PLAYER ${winner} WINS`}
+          </span>
         ) : isDraw ? (
-          <p className="text-2xl font-display font-bold text-muted-foreground animate-scale-in">
-            It's a draw!
-          </p>
+          <span className="text-white/70">DRAW — BOARD FULL</span>
         ) : (
-          <p className="text-lg text-muted-foreground">
-            {isOnline ? (
-              isMyTurn ? (
-                <span className={cn("font-bold", myPlayer === 1 ? "text-primary" : "text-accent")}>
-                  Your turn
-                </span>
-              ) : (
-                <span className="animate-pulse">Opponent's turn...</span>
-              )
-            ) : (
-              <>
-                <span className={cn(
-                  "font-bold",
-                  currentPlayer === 1 ? "text-primary" : "text-accent"
-                )}>
-                  Player {currentPlayer}
-                </span>'s turn
-              </>
-            )}
-          </p>
+          <span className="text-white/70">
+            {isOnline ? (isMyTurn ? "YOUR TURN" : "OPPONENT…") : `PLAYER ${currentPlayer}'S TURN`}
+          </span>
         )}
       </div>
 
-      {/* Column hover indicators */}
-      <div className="flex justify-center px-4">
-        <div className="bg-card/50 rounded-t-xl px-3 pt-2">
-          <div className="grid grid-cols-7 gap-1.5">
-            {Array(COLS).fill(null).map((_, colIndex) => (
-              <div key={colIndex} className="flex justify-center h-4">
-                {hoverColumn === colIndex && !winner && isMyTurn && getLowestEmptyRow(colIndex) !== -1 && (
-                  <div className={cn(
-                    "w-3 h-3 rounded-full animate-bounce-in",
-                    currentPlayer === 1 ? "bg-primary/60" : "bg-accent/60"
-                  )} />
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Game Board */}
-      <div className="flex-1 flex items-start justify-center px-4">
-        <div className="bg-card rounded-2xl p-3 border border-border grid-glow">
-          <div className="grid grid-cols-7 gap-1.5">
-            {Array(COLS).fill(null).map((_, colIndex) => (
-              <div
-                key={colIndex}
+      {/* Board */}
+      <div className="flex-1 w-full flex items-center justify-center px-2 min-h-0">
+        <div
+          className="c4-frame rounded-3xl p-2.5 sm:p-4"
+          style={{
+            width: "min(96vw, calc((100svh - 220px) * 7 / 6))",
+            maxWidth: "min(96vw, 640px)",
+          }}
+        >
+          <div
+            className="grid gap-1.5 sm:gap-2.5"
+            style={{ gridTemplateColumns: `repeat(${COLS}, 1fr)` }}
+          >
+            {Array.from({ length: COLS }).map((_, col) => (
+              <button
+                key={col}
+                onPointerDown={() => handleCol(col)}
+                onPointerEnter={() => setHoverCol(col)}
+                onPointerLeave={() => setHoverCol(null)}
+                disabled={!!winner || !isMyTurn || lowestRow(board, col) === -1}
+                aria-label={`Drop in column ${col + 1}`}
                 className={cn(
-                  "flex flex-col gap-1.5",
+                  "relative flex flex-col gap-1.5 sm:gap-2.5 group",
+                  "focus-visible:outline-none rounded-md",
                   (!winner && isMyTurn) ? "cursor-pointer" : "cursor-not-allowed"
                 )}
-                onClick={() => handleColumnClick(colIndex)}
-                onMouseEnter={() => setHoverColumn(colIndex)}
-                onMouseLeave={() => setHoverColumn(null)}
+                style={{ touchAction: "manipulation" }}
               >
-                {Array(ROWS).fill(null).map((_, rowIndex) => {
-                  const cell = board[rowIndex][colIndex];
-                  const isPreview = !winner && isMyTurn && hoverColumn === colIndex && 
-                    getLowestEmptyRow(colIndex) === rowIndex;
-                  
+                {Array.from({ length: ROWS }).map((_, row) => {
+                  const cell = board[row][col];
+                  const isHovering = hoverCol === col && !winner && isMyTurn && lowestRow(board, col) === row;
+                  const animating = dropAnim?.row === row && dropAnim?.col === col;
+                  const inWin = winSet.has(`${row}-${col}`);
+                  const color = cell === 1 ? P1 : cell === 2 ? P2 : null;
                   return (
-                    <div
-                      key={rowIndex}
-                      className={cn(
-                        "w-10 h-10 sm:w-12 sm:h-12 rounded-full transition-all duration-200",
-                        "border-2",
-                        cell === null && "bg-secondary border-border",
-                        cell === 1 && "bg-primary border-primary animate-bounce-in",
-                        cell === 2 && "bg-accent border-accent animate-bounce-in",
-                        isPreview && (currentPlayer === 1 
-                          ? "bg-primary/30 border-primary/50" 
-                          : "bg-accent/30 border-accent/50"
-                        ),
-                        isWinningCell(rowIndex, colIndex) && "animate-pulse-glow",
-                        hoverColumn === colIndex && !cell && !winner && isMyTurn && "bg-secondary/80"
+                    <div key={row} className="c4-hole rounded-full aspect-square relative overflow-hidden">
+                      {cell !== null && (
+                        <div
+                          className={cn(
+                            "absolute inset-[6%] rounded-full c4-disc",
+                            animating && "c4-drop",
+                            inWin && "c4-win-pulse"
+                          )}
+                          style={{
+                            ["--disc-color" as any]: color!,
+                            ["--from" as any]: animating ? `${-(row + 1) * 64}px` : "0",
+                          }}
+                        />
                       )}
-                    />
+                      {cell === null && isHovering && (
+                        <div
+                          className="absolute inset-[6%] rounded-full opacity-40"
+                          style={{
+                            background: `radial-gradient(circle, ${currentPlayer === 1 ? P1 : P2}, transparent 70%)`,
+                          }}
+                        />
+                      )}
+                    </div>
                   );
                 })}
-              </div>
+              </button>
             ))}
           </div>
         </div>
       </div>
 
-      {/* Play Again */}
-      {(winner || isDraw) && (
-        <div className="p-6 animate-slide-up">
-          <Button onClick={resetGame} className="w-full" size="lg">
+      {/* Replay */}
+      <div className="w-full px-4 pb-3 pt-2 shrink-0" style={{ paddingBottom: "max(env(safe-area-inset-bottom), 12px)" }}>
+        {(winner || isDraw) ? (
+          <Button onClick={() => resetGame()} size="lg" className="w-full h-12 font-bold tracking-wide">
             Play Again
           </Button>
-        </div>
+        ) : (
+          isOnline && (
+            <p className="text-center text-xs text-white/40">
+              {isHost ? "Hosting" : "Joined"} · {isMyTurn ? "Your move" : "Waiting"}
+            </p>
+          )
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ScorePill({ color, active, label, score }: { color: string; active: boolean; label: string; score: number }) {
+  return (
+    <div
+      className={cn(
+        "flex items-center gap-2 px-2.5 py-1 rounded-full text-xs font-bold transition-all",
+        active && "scale-110"
       )}
+      style={{
+        background: active ? `${color}22` : "transparent",
+        boxShadow: active ? `0 0 12px ${color}66, inset 0 0 0 1px ${color}` : "none",
+        color,
+      }}
+    >
+      <span className="w-3 h-3 rounded-full" style={{ background: color, boxShadow: `0 0 6px ${color}` }} />
+      {label} {score}
     </div>
   );
 }

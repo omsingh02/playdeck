@@ -1,214 +1,281 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
-import { Home, RotateCcw } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
 
-interface WhackAMoleProps {
-  onBack: () => void;
-}
+interface WhackAMoleProps { onBack: () => void; }
 
-const GRID_SIZE = 9; // 3x3
-const GAME_DURATION = 30_000;
+const HOLES = 9;
+const DURATION = 30;
 
 type GameState = "idle" | "playing" | "gameover";
+type Popup = { id: number; x: number; y: number; value: string };
 
 export function WhackAMole({ onBack }: WhackAMoleProps) {
   useAmbientMusic(true, "upbeat");
-
-  const [gameState, setGameState] = useState<GameState>("idle");
+  const [state, setState] = useState<GameState>("idle");
   const [score, setScore] = useState(0);
-  const [timeLeft, setTimeLeft] = useState(30);
-  const [activeMoles, setActiveMoles] = useState<Set<number>>(new Set());
-  const [whacked, setWhacked] = useState<number | null>(null);
+  const [time, setTime] = useState(DURATION);
+  const [active, setActive] = useState<Set<number>>(new Set());
+  const [bonking, setBonking] = useState<Set<number>>(new Set());
+  const [popups, setPopups] = useState<Popup[]>([]);
   const [highScore, setHighScore] = useState(() =>
-    parseInt(localStorage.getItem("whackamole-highscore") || "0", 10)
-  );
+    parseInt(localStorage.getItem("whackamole-highscore") || "0", 10));
+  const [combo, setCombo] = useState(0);
 
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const moleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const gameEndRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scoreRef = useRef(0);
-  const audioCtxRef = useRef<AudioContext | null>(null);
+  const comboRef = useRef(0);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const spawnRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const endRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ctxRef = useRef<AudioContext | null>(null);
+  const startedAtRef = useRef(0);
+  const popupIdRef = useRef(0);
 
   const cleanup = useCallback(() => {
     if (timerRef.current) clearInterval(timerRef.current);
-    if (moleTimerRef.current) clearTimeout(moleTimerRef.current);
-    if (gameEndRef.current) clearTimeout(gameEndRef.current);
+    if (spawnRef.current) clearTimeout(spawnRef.current);
+    if (endRef.current) clearTimeout(endRef.current);
   }, []);
 
-  const playHit = useCallback(() => {
+  const playBonk = useCallback(() => {
     try {
-      const ctx = audioCtxRef.current || (audioCtxRef.current = new AudioContext());
+      const ctx = ctxRef.current ?? (ctxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)());
+      if (ctx.state === "suspended") ctx.resume();
+      const t = ctx.currentTime;
       const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
+      const g = ctx.createGain();
       osc.type = "square";
-      osc.frequency.value = 600;
-      gain.gain.setValueAtTime(0.1, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.1);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.1);
+      osc.frequency.setValueAtTime(800, t);
+      osc.frequency.exponentialRampToValueAtTime(120, t + 0.15);
+      g.gain.setValueAtTime(0.18, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t); osc.stop(t + 0.18);
     } catch {}
   }, []);
 
-  const spawnMole = useCallback(() => {
-    const elapsed = GAME_DURATION - (timeLeft * 1000);
-    const speed = Math.max(500, 1200 - elapsed * 0.02);
-    const showTime = Math.max(400, 1000 - elapsed * 0.015);
+  const playMiss = useCallback(() => {
+    try {
+      const ctx = ctxRef.current ?? (ctxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)());
+      const t = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine"; osc.frequency.value = 200;
+      g.gain.setValueAtTime(0.1, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t); osc.stop(t + 0.1);
+    } catch {}
+  }, []);
 
-    const hole = Math.floor(Math.random() * GRID_SIZE);
-    setActiveMoles((prev) => new Set(prev).add(hole));
+  const spawnLoop = useCallback(() => {
+    if (state !== "playing") return;
+    const elapsed = (Date.now() - startedAtRef.current) / 1000;
+    const speed = Math.max(380, 1100 - elapsed * 30);
+    const showTime = Math.max(420, 950 - elapsed * 18);
+    const burst = elapsed > 15 && Math.random() < 0.25 ? 2 : 1;
 
-    setTimeout(() => {
-      setActiveMoles((prev) => {
-        const next = new Set(prev);
-        next.delete(hole);
-        return next;
-      });
-    }, showTime);
-
-    moleTimerRef.current = setTimeout(() => spawnMole(), speed);
-  }, [timeLeft]);
-
-  const startGame = useCallback(() => {
-    cleanup();
-    setScore(0);
-    scoreRef.current = 0;
-    setTimeLeft(30);
-    setActiveMoles(new Set());
-    setGameState("playing");
-
-    timerRef.current = setInterval(() => {
-      setTimeLeft((t) => {
-        if (t <= 1) return 0;
-        return t - 1;
-      });
-    }, 1000);
-
-    gameEndRef.current = setTimeout(() => {
-      cleanup();
-      setGameState("gameover");
-      setActiveMoles(new Set());
-      const final = scoreRef.current;
-      const stored = parseInt(localStorage.getItem("whackamole-highscore") || "0", 10);
-      if (final > stored) {
-        localStorage.setItem("whackamole-highscore", String(final));
-        setHighScore(final);
-      }
-    }, GAME_DURATION);
-
-    // Start spawning
-    const doSpawn = () => {
-      const hole = Math.floor(Math.random() * GRID_SIZE);
-      setActiveMoles((prev) => new Set(prev).add(hole));
-      setTimeout(() => {
-        setActiveMoles((prev) => {
-          const next = new Set(prev);
-          next.delete(hole);
-          return next;
-        });
-      }, 900);
-      moleTimerRef.current = setTimeout(doSpawn, Math.max(500, 1200 - scoreRef.current * 30));
-    };
-    setTimeout(doSpawn, 500);
-  }, [cleanup]);
-
-  const handleWhack = useCallback((index: number) => {
-    if (gameState !== "playing") return;
-    if (!activeMoles.has(index)) return;
-
-    playHit();
-    setWhacked(index);
-    setTimeout(() => setWhacked(null), 150);
-
-    setActiveMoles((prev) => {
+    setActive(prev => {
       const next = new Set(prev);
-      next.delete(index);
+      for (let i = 0; i < burst; i++) {
+        const empties = Array.from({ length: HOLES }, (_, h) => h).filter(h => !next.has(h));
+        if (empties.length === 0) break;
+        const hole = empties[Math.floor(Math.random() * empties.length)];
+        next.add(hole);
+        setTimeout(() => {
+          setActive(p => { const n = new Set(p); n.delete(hole); return n; });
+          // missed combo break if untouched
+        }, showTime);
+      }
       return next;
     });
-    scoreRef.current += 1;
-    setScore((s) => s + 1);
-  }, [gameState, activeMoles, playHit]);
 
-  useEffect(() => {
-    return () => {
+    spawnRef.current = setTimeout(spawnLoop, speed);
+  }, [state]);
+
+  const start = useCallback(() => {
+    cleanup();
+    scoreRef.current = 0; comboRef.current = 0;
+    setScore(0); setCombo(0);
+    setTime(DURATION); setActive(new Set()); setBonking(new Set()); setPopups([]);
+    setState("playing");
+    startedAtRef.current = Date.now();
+    timerRef.current = setInterval(() => setTime(t => Math.max(0, t - 1)), 1000);
+    endRef.current = setTimeout(() => {
       cleanup();
-      if (audioCtxRef.current) try { audioCtxRef.current.close(); } catch {}
-    };
-  }, [cleanup]);
+      setState("gameover");
+      setActive(new Set());
+      const final = scoreRef.current;
+      const stored = parseInt(localStorage.getItem("whackamole-highscore") || "0", 10);
+      if (final > stored) { localStorage.setItem("whackamole-highscore", String(final)); setHighScore(final); }
+    }, DURATION * 1000);
+    spawnRef.current = setTimeout(spawnLoop, 600);
+  }, [cleanup, spawnLoop]);
+
+  useEffect(() => () => { cleanup(); if (ctxRef.current) try { ctxRef.current.close(); } catch {} }, [cleanup]);
+
+  const whack = (i: number, e: React.PointerEvent) => {
+    if (state !== "playing") { if (state === "idle") start(); return; }
+    if (!active.has(i)) {
+      // miss
+      comboRef.current = 0; setCombo(0); playMiss();
+      if (navigator.vibrate) navigator.vibrate(15);
+      return;
+    }
+    playBonk();
+    if (navigator.vibrate) navigator.vibrate(25);
+    setBonking(p => new Set(p).add(i));
+    setTimeout(() => setBonking(p => { const n = new Set(p); n.delete(i); return n; }), 240);
+
+    setActive(p => { const n = new Set(p); n.delete(i); return n; });
+    comboRef.current += 1; setCombo(comboRef.current);
+    const points = 1 + Math.floor(comboRef.current / 3);
+    scoreRef.current += points; setScore(s => s + points);
+
+    // Popup at element
+    const target = e.currentTarget as HTMLElement;
+    const rect = target.getBoundingClientRect();
+    const parent = target.offsetParent?.getBoundingClientRect() ?? rect;
+    const id = ++popupIdRef.current;
+    setPopups(p => [...p, { id, x: rect.left - parent.left + rect.width / 2, y: rect.top - parent.top, value: `+${points}` }]);
+    setTimeout(() => setPopups(p => p.filter(pp => pp.id !== id)), 700);
+  };
 
   return (
-    <div className="min-h-screen bg-hero-gradient bg-dot-grid flex flex-col">
-      <header className="flex items-center justify-between p-4">
-        <Button variant="ghost" size="icon" onClick={onBack}>
-          <Home className="w-5 h-5" />
+    <div className="vh-fit flex flex-col" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+      {/* Tent */}
+      <div className="wam-tent h-12 sm:h-14 shrink-0" />
+
+      <header className="px-3 pt-2 pb-1 flex items-center justify-between shrink-0">
+        <Button variant="ghost" size="icon" onClick={onBack} className="h-11 w-11 rounded-full bg-amber-950/40">
+          <ArrowLeft className="w-5 h-5" />
         </Button>
-        <div className="text-center">
-          <p className="text-xs text-muted-foreground">Score</p>
-          <p className="font-display font-bold text-lg">{score}</p>
+        <div className="flex items-center gap-3 text-amber-50">
+          <Stat label="SCORE" value={score} />
+          <Stat label="TIME" value={time} highlight={time <= 5 && state === "playing"} />
+          <Stat label="BEST" value={highScore} dim />
         </div>
-        <div className="flex gap-4">
-          {gameState === "playing" && (
-            <div className="text-center">
-              <p className="text-xs text-muted-foreground">Time</p>
-              <p className={`font-display font-bold text-lg ${timeLeft <= 5 ? "text-destructive" : ""}`}>{timeLeft}</p>
-            </div>
-          )}
-          <div className="text-center min-w-[40px]">
-            <p className="text-xs text-muted-foreground">Best</p>
-            <p className="font-display font-bold text-lg text-primary">{highScore}</p>
-          </div>
-        </div>
+        <div className="w-11" />
       </header>
 
-      <main className="flex-1 flex flex-col items-center justify-center p-4 gap-6">
-        {gameState === "idle" && (
-          <div className="text-center space-y-4 animate-fade-in-up">
-            <h2 className="font-display text-3xl font-bold text-glow">Whack-a-Mole</h2>
-            <p className="text-muted-foreground">Tap the moles before they hide!</p>
-            <Button onClick={startGame} size="lg">Start</Button>
-          </div>
-        )}
+      {combo >= 3 && state === "playing" && (
+        <div className="text-center text-amber-300 font-extrabold text-sm tracking-widest animate-pulse">
+          🔥 {combo}× COMBO
+        </div>
+      )}
 
-        {gameState === "gameover" && (
-          <div className="text-center space-y-4 animate-fade-in-up">
-            <h2 className="font-display text-2xl font-bold">Time's Up!</h2>
-            <p className="text-muted-foreground">You whacked <span className="text-primary font-bold">{score}</span> moles</p>
-            <Button onClick={startGame} size="lg">
-              <RotateCcw className="w-4 h-4 mr-2" /> Play Again
-            </Button>
-          </div>
-        )}
-
-        {/* Grid */}
-        {gameState !== "idle" && (
-          <div className="grid grid-cols-3 gap-3 w-72">
-            {Array.from({ length: GRID_SIZE }).map((_, i) => {
-              const hasMole = activeMoles.has(i);
-              const wasWhacked = whacked === i;
-              return (
+      <main className="flex-1 relative wam-grass flex items-center justify-center p-3 min-h-0">
+        <div
+          className="grid grid-cols-3 gap-3 relative"
+          style={{
+            width: "min(92vw, calc(100svh - 280px))",
+            aspectRatio: "1 / 1",
+            maxWidth: 460,
+          }}
+        >
+          {Array.from({ length: HOLES }).map((_, i) => {
+            const up = active.has(i);
+            const bonk = bonking.has(i);
+            return (
+              <div key={i} className="relative">
+                <div className="wam-hole absolute inset-0 rounded-[50%_50%_45%_45%/55%_55%_40%_40%]" />
                 <button
-                  key={i}
-                  onClick={() => handleWhack(i)}
-                  className={`
-                    aspect-square rounded-2xl border-2 transition-all duration-100
-                    flex items-center justify-center text-3xl
-                    ${hasMole
-                      ? "bg-amber-800 border-amber-600 scale-105 shadow-lg cursor-pointer"
-                      : "bg-card border-border cursor-default"
-                    }
-                    ${wasWhacked ? "scale-90 bg-primary/30" : ""}
-                  `}
+                  onPointerDown={(e) => whack(i, e)}
+                  className="absolute inset-0 rounded-full overflow-hidden flex items-end justify-center"
+                  style={{ touchAction: "manipulation", WebkitTapHighlightColor: "transparent" }}
+                  aria-label={up ? "mole" : "empty hole"}
                 >
-                  {hasMole && !wasWhacked && "🐹"}
-                  {wasWhacked && "💥"}
+                  <div
+                    className={
+                      bonk ? "wam-bonk w-[78%] h-[82%]" :
+                      up ? "wam-mole-up w-[78%] h-[82%]" :
+                      "wam-mole-down w-[78%] h-[82%]"
+                    }
+                  >
+                    <Mole bonk={bonk} />
+                  </div>
                 </button>
-              );
-            })}
-          </div>
-        )}
+              </div>
+            );
+          })}
+          {popups.map(p => (
+            <div key={p.id} className="absolute wam-popup text-2xl" style={{ left: p.x, top: p.y, transform: "translate(-50%, 0)" }}>
+              {p.value}
+            </div>
+          ))}
+        </div>
       </main>
+
+      {state !== "playing" && (
+        <div className="absolute inset-x-0 bottom-0 p-4 flex flex-col items-center gap-3" style={{ paddingBottom: "max(env(safe-area-inset-bottom), 16px)" }}>
+          {state === "gameover" && (
+            <div className="bg-amber-950/90 backdrop-blur px-5 py-3 rounded-2xl text-amber-50 text-center shadow-2xl border border-amber-700">
+              <div className="text-xs tracking-widest opacity-80">FINAL SCORE</div>
+              <div className="text-4xl font-extrabold">{score}</div>
+              {score === highScore && score > 0 && <div className="text-xs text-amber-300 mt-1">NEW BEST!</div>}
+            </div>
+          )}
+          <Button onClick={start} size="lg" className="h-14 px-10 text-lg font-extrabold tracking-widest bg-amber-500 hover:bg-amber-400 text-amber-950 shadow-xl">
+            {state === "idle" ? "START" : "PLAY AGAIN"}
+          </Button>
+        </div>
+      )}
     </div>
+  );
+}
+
+function Stat({ label, value, highlight, dim }: { label: string; value: number | string; highlight?: boolean; dim?: boolean }) {
+  return (
+    <div className={`text-center px-2 ${dim ? "opacity-60" : ""}`}>
+      <div className="text-[9px] tracking-[0.15em] leading-none opacity-80">{label}</div>
+      <div className={`text-xl font-extrabold leading-none tabular-nums ${highlight ? "text-red-400 animate-pulse" : ""}`} style={{ fontFamily: "Fredoka, sans-serif" }}>
+        {value}
+      </div>
+    </div>
+  );
+}
+
+function Mole({ bonk }: { bonk: boolean }) {
+  return (
+    <svg viewBox="0 0 100 100" className="w-full h-full overflow-visible">
+      {/* body */}
+      <ellipse cx="50" cy="58" rx="36" ry="38" fill="#92400e" />
+      <ellipse cx="50" cy="68" rx="28" ry="22" fill="#a16207" />
+      {/* face */}
+      <ellipse cx="50" cy="62" rx="20" ry="14" fill="#fde68a" />
+      {/* eyes */}
+      {bonk ? (
+        <>
+          <path d="M38 50 L46 56 M46 50 L38 56" stroke="#000" strokeWidth="2.5" strokeLinecap="round" />
+          <path d="M54 50 L62 56 M62 50 L54 56" stroke="#000" strokeWidth="2.5" strokeLinecap="round" />
+        </>
+      ) : (
+        <>
+          <circle cx="42" cy="52" r="3.5" fill="#000" />
+          <circle cx="58" cy="52" r="3.5" fill="#000" />
+          <circle cx="43" cy="51" r="1" fill="#fff" />
+          <circle cx="59" cy="51" r="1" fill="#fff" />
+        </>
+      )}
+      {/* nose */}
+      <ellipse cx="50" cy="60" rx="3.5" ry="2.5" fill="#1f2937" />
+      {/* teeth */}
+      <rect x="46" y="64" width="3" height="5" fill="#fff" />
+      <rect x="51" y="64" width="3" height="5" fill="#fff" />
+      {/* whiskers */}
+      <g stroke="#1f2937" strokeWidth="0.8" strokeLinecap="round" opacity="0.7">
+        <line x1="30" y1="58" x2="42" y2="60" />
+        <line x1="30" y1="62" x2="42" y2="62" />
+        <line x1="70" y1="58" x2="58" y2="60" />
+        <line x1="70" y1="62" x2="58" y2="62" />
+      </g>
+      {bonk && (
+        <g>
+          <path d="M20 30 L26 36 M14 38 L22 38 M22 22 L26 30" stroke="#fde047" strokeWidth="3" strokeLinecap="round" />
+          <text x="50" y="22" textAnchor="middle" fontSize="14" fontWeight="900" fill="#fbbf24" stroke="#7c2d12" strokeWidth="0.8">BONK!</text>
+        </g>
+      )}
+    </svg>
   );
 }
