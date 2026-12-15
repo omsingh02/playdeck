@@ -28,8 +28,12 @@ function loadSettings(): Settings {
   return { soundEnabled: true, hapticEnabled: true, musicEnabled: false, themeColor: DEFAULT_THEME };
 }
 
+// setItem throws when storage is blocked or full; it runs inside a state
+// updater, so an uncaught throw would unmount the whole app.
 function saveSettings(s: Settings) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+  } catch { /* settings last for this tab only */ }
 }
 
 const SettingsContext = createContext<SettingsContextType | null>(null);
