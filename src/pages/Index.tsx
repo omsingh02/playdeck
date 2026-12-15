@@ -166,10 +166,10 @@ function Hub({ onSelect }: { onSelect: (slug: string) => void }) {
   return (
     <GameShell themeId="lobby">
       <Helmet>
-        <title>{`${SITE_NAME} — 10 classic games to play with a friend`}</title>
+        <title>{`${SITE_NAME} — ${GAMES.length} classic browser games, ${GAMES.filter((g) => !g.solo).length} for two players`}</title>
         <meta
           name="description"
-          content="Battleship, Snake, Connect Four and more. Play solo or share a 4-letter code and play with a friend in the browser — no app, no account, no server."
+          content="Battleship, Snake, Connect Four and more. Play solo, or share a 4-letter code and play a friend in the browser. No app, no account."
         />
         <link rel="canonical" href={`${SITE_URL}/`} />
       </Helmet>
@@ -210,7 +210,7 @@ function Hub({ onSelect }: { onSelect: (slug: string) => void }) {
             <h1 className="mt-4 font-display text-[2.1rem] leading-[1.05] sm:text-6xl font-bold tracking-tight">
               Ten games.
               <br />
-              <span className="text-primary">One link</span> to your friend.
+              <span className="text-primary">One code</span> to your friend.
             </h1>
             <p className="mt-4 max-w-lg text-[15px] sm:text-lg leading-relaxed text-muted-foreground">
               Pick a game, share a four-letter code, and play together in the browser.
@@ -251,7 +251,7 @@ function Hub({ onSelect }: { onSelect: (slug: string) => void }) {
             <div className="mt-5 grid gap-3 sm:grid-cols-3">
               <Step n="01" icon={Gamepad2} title="Pick a game" body="Choose any two-player game from the deck." />
               <Step n="02" icon={Link2} title="Share the code" body="Your device creates a four-letter room code. Send it however you like." />
-              <Step n="03" icon={Wifi} title="Play in real time" body="Moves travel directly between your two devices — no server in the middle." />
+              <Step n="03" icon={Wifi} title="Play in real time" body="Moves go straight between your two devices. A public server only introduces them." />
             </div>
           </section>
         </main>
@@ -263,7 +263,7 @@ function Hub({ onSelect }: { onSelect: (slug: string) => void }) {
               <span className="font-display text-sm font-semibold">{SITE_NAME}</span>
             </div>
             <p className="text-xs text-muted-foreground">
-              Runs entirely in your browser · peer-to-peer · no tracking
+              No account · no analytics · peer-to-peer
             </p>
           </div>
         </footer>
