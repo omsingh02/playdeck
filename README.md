@@ -1,73 +1,34 @@
-# Welcome to your Lovable project
+# Playdeck
 
-## Project info
+Ten classic browser games. Six are for two players: one hosts and shares a four-letter code, the other joins. Four are solo. No account, no analytics code.
 
-**URL**: https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID
+    npm install && npm run dev    # http://localhost:8080
 
-## How can I edit this code?
+On this tree: 10 games (6 two-player, 4 solo), 16 runtime dependencies, 60 tracked files, 8,268 lines under `src/`. The commands at the end re-check each number.
 
-There are several ways of editing your application.
+## Develop
 
-**Use Lovable**
+    npm test          # registry checks, no network
+    npm run build     # static site in dist/
+    npm run lint
 
-Simply visit the [Lovable Project](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and start prompting.
+The dev server listens on all interfaces (`vite.config.ts`), so a phone on the same network can open it to test two-player games.
 
-Changes made via Lovable will be committed automatically to this repo.
+## How two players connect
 
-**Use your preferred IDE**
+The host's browser registers its code with PeerJS's public signaling server. The guest asks the same server for that code, and the server introduces the two browsers. STUN servers run by Google let each browser learn its public address. After that, moves go browser to browser over WebRTC.
 
-If you want to work locally using your own IDE, you can clone this repo and push changes. Pushed changes will also be reflected in Lovable.
+## Limits
 
-The only requirement is having Node.js & npm installed - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
+- Needs internet for the signaling server and STUN. No TURN relay is configured, so two devices behind strict NATs may not connect.
+- A room code is not a password: a new connection to a live code replaces the current guest (`setupConnection` in `src/hooks/usePeer.ts`).
+- `/play/<slug>` URLs need a static host that falls back to `index.html`.
+- Fonts load from Google Fonts (`src/index.css`).
 
-Follow these steps:
+## Re-check the numbers
 
-```sh
-# Step 1: Clone the repository using the project's Git URL.
-git clone <YOUR_GIT_URL>
-
-# Step 2: Navigate to the project directory.
-cd <YOUR_PROJECT_NAME>
-
-# Step 3: Install the necessary dependencies.
-npm i
-
-# Step 4: Start the development server with auto-reloading and an instant preview.
-npm run dev
-```
-
-**Edit a file directly in GitHub**
-
-- Navigate to the desired file(s).
-- Click the "Edit" button (pencil icon) at the top right of the file view.
-- Make your changes and commit the changes.
-
-**Use GitHub Codespaces**
-
-- Navigate to the main page of your repository.
-- Click on the "Code" button (green button) near the top right.
-- Select the "Codespaces" tab.
-- Click on "New codespace" to launch a new Codespace environment.
-- Edit files directly within the Codespace and commit and push your changes once you're done.
-
-## What technologies are used for this project?
-
-This project is built with:
-
-- Vite
-- TypeScript
-- React
-- shadcn-ui
-- Tailwind CSS
-
-## How can I deploy this project?
-
-Simply open [Lovable](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and click on Share -> Publish.
-
-## Can I connect a custom domain to my Lovable project?
-
-Yes, you can!
-
-To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
-
-Read more here: [Setting up a custom domain](https://docs.lovable.dev/features/custom-domain#custom-domain)
+    grep -c '^    id:' src/lib/games.ts                                    # 10
+    grep -c 'solo: false' src/lib/games.ts                                 # 6
+    node -p "Object.keys(require('./package.json').dependencies).length"  # 16
+    git ls-files | wc -l                                                   # 60
+    git ls-files src | grep -v '\.png$' | xargs cat | wc -l                # 8268
