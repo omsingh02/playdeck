@@ -183,7 +183,7 @@ function Hub({ onSelect }: { onSelect: (slug: string) => void }) {
           <div className="mx-auto max-w-6xl px-4 sm:px-6 h-16 flex items-center justify-between">
             <a
               href="/"
-              onClick={(e) => { e.preventDefault(); onSelect(""); window.scrollTo({ top: 0 }); }}
+              onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0 }); }}
               className="flex items-center gap-2.5"
               aria-label={`${SITE_NAME} home`}
             >
