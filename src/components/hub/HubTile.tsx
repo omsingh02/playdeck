@@ -23,8 +23,6 @@ export function HubTile({
   const sizeClass =
     size === "lg"
       ? "col-span-2 row-span-2 aspect-square"
-      : size === "sm"
-      ? "col-span-1 row-span-1 aspect-[4/5] sm:aspect-square"
       : "col-span-1 row-span-1 aspect-[4/5] sm:aspect-square";
 
   return (
@@ -46,7 +44,6 @@ export function HubTile({
         "animate-fade-in-up",
         sizeClass
       )}
-      style-data-size={size}
       aria-label={`${title} — ${tagline}, ${players}`}
     >
       <div className="absolute inset-0 transition-transform duration-500 group-hover:scale-[1.04]">

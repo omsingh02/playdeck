@@ -124,9 +124,5 @@ export const GAME_BY_SLUG: Record<string, GameMeta> = Object.fromEntries(
   GAMES.map((g) => [g.slug, g])
 );
 
-export const GAME_BY_ID: Record<GameId, GameMeta> = Object.fromEntries(
-  GAMES.map((g) => [g.id, g])
-) as Record<GameId, GameMeta>;
-
 export const SITE_URL = "https://peerjs.lovable.app";
 export const SITE_NAME = "Playdeck";
