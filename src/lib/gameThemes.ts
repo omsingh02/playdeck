@@ -35,8 +35,6 @@ export interface GameTheme {
   accentHex: string;
   /** Secondary hex (used in hub preview). */
   secondaryHex: string;
-  /** Optional google-fonts query for on-demand font load. */
-  fontHref?: string;
 }
 
 const F_DEFAULT =
