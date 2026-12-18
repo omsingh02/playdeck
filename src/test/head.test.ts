@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { GAME_THEMES } from "@/lib/gameThemes";
 
 const html = readFileSync("index.html", "utf8");
 
@@ -10,5 +11,16 @@ describe("index.html", () => {
       .filter((p) => !p.startsWith("/src/"));
     expect(local.length).toBeGreaterThan(0);
     for (const p of local) expect(existsSync(`public${p}`), p).toBe(true);
+  });
+
+  it("loads every font family the themes name", () => {
+    const families = new Set(
+      Object.values(GAME_THEMES)
+        .flatMap((t) => [t.headingFont, t.bodyFont])
+        .map((f) => /'([^']+)'/.exec(f)?.[1]),
+    );
+    families.delete(undefined);
+    expect(families.size).toBeGreaterThan(0);
+    for (const f of families) expect(html, f).toContain(`family=${f!.replace(/ /g, "+")}`);
   });
 });
