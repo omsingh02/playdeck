@@ -87,15 +87,16 @@ export function GameLobby({
   const copyCode = async () => {
     if (!peerId) return;
     haptic(8);
-    const shareText = `Join my ${gameName} game — code: ${peerId}`;
+    const link = window.location.href;
+    const shareText = `Join my ${gameName} game on Playdeck — code: ${peerId}`;
     try {
       if (typeof navigator !== "undefined" && "share" in navigator) {
-        await navigator.share({ title: `${gameName} invite`, text: shareText });
+        await navigator.share({ title: `${gameName} invite`, text: shareText, url: link });
         return;
       }
     } catch { /* user cancelled or share failed — fall through to clipboard */ }
     try {
-      await navigator.clipboard.writeText(peerId);
+      await navigator.clipboard.writeText(`${shareText} ${link}`);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -180,7 +181,7 @@ export function GameLobby({
             <div>
               <h2 className="font-display text-2xl font-bold mb-1.5">Share this code</h2>
               <p className="text-sm text-muted-foreground">
-                Tap to {typeof navigator !== "undefined" && "share" in navigator ? "share" : "copy"} — your friend taps Join and enters it.
+                Tap to {typeof navigator !== "undefined" && "share" in navigator ? "share" : "copy"} the invite. Your friend opens the link, taps Join and enters the code.
               </p>
             </div>
 
@@ -279,7 +280,7 @@ export function GameLobby({
               {connecting ? (<><Loader2 className="w-5 h-5 animate-spin mr-2" />Connecting…</>) : "Join Game"}
             </Button>
 
-            <p className="text-[11px] text-muted-foreground/70 text-center flex items-center justify-center gap-1.5">
+            <p className="text-xs text-muted-foreground text-center flex items-center justify-center gap-1.5">
               <AlertCircle className="w-3 h-3" />
               Codes are case-insensitive. No 0, O, 1 or I.
             </p>
@@ -327,8 +328,8 @@ export function GameLobby({
 
           <div className="relative py-1">
             <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-border" /></div>
-            <div className="relative flex justify-center text-[10px] tracking-[0.2em] uppercase">
-              <span className="bg-background px-3 text-muted-foreground/70">or</span>
+            <div className="relative flex justify-center text-xs tracking-[0.2em] uppercase">
+              <span className="bg-background px-3 text-muted-foreground">or</span>
             </div>
           </div>
 
