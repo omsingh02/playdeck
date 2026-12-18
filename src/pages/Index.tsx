@@ -8,7 +8,6 @@ import { GameShell } from "@/components/GameShell";
 import { HubTile } from "@/components/hub/HubTile";
 import { usePeer } from "@/hooks/usePeer";
 import { GAMES, GAME_BY_SLUG, SITE_NAME, SITE_URL, type GameId } from "@/lib/games";
-import logo from "@/assets/logo.png";
 
 const TicTacToe = lazy(() => import("@/components/games/TicTacToe").then(m => ({ default: m.TicTacToe })));
 const ConnectFour = lazy(() => import("@/components/games/ConnectFour").then(m => ({ default: m.ConnectFour })));
@@ -187,13 +186,7 @@ function Hub({ onSelect }: { onSelect: (slug: string) => void }) {
               className="flex items-center gap-2.5"
               aria-label={`${SITE_NAME} home`}
             >
-              <img
-                src={logo}
-                alt=""
-                width={36}
-                height={36}
-                className="w-9 h-9 rounded-xl ring-1 ring-border"
-              />
+              <img src="/favicon.svg" alt="" width={36} height={36} className="w-9 h-9" />
               <span className="font-display text-lg font-bold tracking-tight">{SITE_NAME}</span>
             </a>
             <SettingsDrawer />
@@ -259,7 +252,7 @@ function Hub({ onSelect }: { onSelect: (slug: string) => void }) {
         <footer className="mt-16 border-t border-border/60">
           <div className="mx-auto max-w-6xl px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <img src={logo} alt="" width={24} height={24} loading="lazy" className="w-6 h-6 rounded-md" />
+              <img src="/favicon.svg" alt="" width={24} height={24} loading="lazy" className="w-6 h-6" />
               <span className="font-display text-sm font-semibold">{SITE_NAME}</span>
             </div>
             <p className="text-xs text-muted-foreground">
