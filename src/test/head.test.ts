@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { GAME_THEMES } from "@/lib/gameThemes";
+import { SITE_URL } from "@/lib/games";
 
 const html = readFileSync("index.html", "utf8");
 
@@ -22,5 +23,13 @@ describe("index.html", () => {
     families.delete(undefined);
     expect(families.size).toBeGreaterThan(0);
     for (const f of families) expect(html, f).toContain(`family=${f!.replace(/ /g, "+")}`);
+  });
+
+  it("names SITE_URL in every absolute site URL", () => {
+    const urls = [...html.matchAll(/(?:href|content|"url")(?:=|: )"(https:\/\/[^"]*)"/g)]
+      .map((m) => m[1])
+      .filter((u) => !/fonts\.g/.test(u) && !u.includes("schema.org"));
+    expect(urls.length).toBeGreaterThan(0);
+    for (const u of urls) expect(u.startsWith(`${SITE_URL}/`), u).toBe(true);
   });
 });
