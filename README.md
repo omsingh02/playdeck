@@ -4,7 +4,7 @@ Ten classic browser games. Six are for two players: one hosts and shares a four-
 
     npm install && npm run dev    # http://localhost:8080
 
-On this tree: 10 games (6 two-player, 4 solo), 16 runtime dependencies, 62 tracked files, 8,294 lines under `src/`. The commands at the end re-check each number.
+On this tree: 10 games (6 two-player, 4 solo), 16 runtime dependencies, 62 tracked files, 8,300 lines under `src/`. The commands at the end re-check each number.
 
 ## Develop
 
@@ -31,4 +31,4 @@ The host's browser registers its code with PeerJS's public signaling server. The
     grep -c 'solo: false' src/lib/games.ts                                 # 6
     node -p "Object.keys(require('./package.json').dependencies).length"  # 16
     git ls-files | wc -l                                                   # 62
-    git ls-files src | grep -v '\.png$' | xargs cat | wc -l                # 8294
+    git ls-files src | grep -v '\.png$' | xargs cat | wc -l                # 8300

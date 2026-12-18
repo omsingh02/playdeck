@@ -32,4 +32,10 @@ describe("index.html", () => {
     expect(urls.length).toBeGreaterThan(0);
     for (const u of urls) expect(u.startsWith(`${SITE_URL}/`), u).toBe(true);
   });
+
+  it("serves every image it names from public/", () => {
+    const files = [...html.matchAll(new RegExp(`content="${SITE_URL}(/[^"]+\\.png)"`, "g"))].map((m) => m[1]);
+    expect(files).toContain("/og.png");
+    for (const f of files) expect(existsSync(`public${f}`), f).toBe(true);
+  });
 });
