@@ -1,31 +1,33 @@
-import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from "react";
+import { createContext, useContext, useState, useCallback, type ReactNode } from "react";
 
 interface Settings {
   soundEnabled: boolean;
   hapticEnabled: boolean;
   musicEnabled: boolean;
-  themeColor: string;
 }
 
 interface SettingsContextType extends Settings {
   toggleSound: () => void;
   toggleHaptic: () => void;
   toggleMusic: () => void;
-  setThemeColor: (color: string) => void;
 }
 
 const STORAGE_KEY = "party-games-settings";
-const DEFAULT_THEME = "180 100% 50%";
+const DEFAULTS: Settings = { soundEnabled: true, hapticEnabled: true, musicEnabled: false };
 
 function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw);
-      return { soundEnabled: true, hapticEnabled: true, musicEnabled: false, themeColor: DEFAULT_THEME, ...parsed };
+      const { soundEnabled, hapticEnabled, musicEnabled } = JSON.parse(raw);
+      return {
+        soundEnabled: soundEnabled ?? DEFAULTS.soundEnabled,
+        hapticEnabled: hapticEnabled ?? DEFAULTS.hapticEnabled,
+        musicEnabled: musicEnabled ?? DEFAULTS.musicEnabled,
+      };
     }
   } catch {}
-  return { soundEnabled: true, hapticEnabled: true, musicEnabled: false, themeColor: DEFAULT_THEME };
+  return DEFAULTS;
 }
 
 // setItem throws when storage is blocked or full; it runs inside a state
@@ -40,14 +42,6 @@ const SettingsContext = createContext<SettingsContextType | null>(null);
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings>(loadSettings);
-
-  // Apply theme color to CSS variables
-  useEffect(() => {
-    document.documentElement.style.setProperty("--primary", settings.themeColor);
-    document.documentElement.style.setProperty("--ring", settings.themeColor);
-    const glowValue = `0 0 20px hsl(${settings.themeColor} / 0.4)`;
-    document.documentElement.style.setProperty("--glow-primary", glowValue);
-  }, [settings.themeColor]);
 
   const toggleSound = useCallback(() => {
     setSettings((prev) => {
@@ -73,16 +67,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const setThemeColor = useCallback((color: string) => {
-    setSettings((prev) => {
-      const next = { ...prev, themeColor: color };
-      saveSettings(next);
-      return next;
-    });
-  }, []);
-
   return (
-    <SettingsContext.Provider value={{ ...settings, toggleSound, toggleHaptic, toggleMusic, setThemeColor }}>
+    <SettingsContext.Provider value={{ ...settings, toggleSound, toggleHaptic, toggleMusic }}>
       {children}
     </SettingsContext.Provider>
   );
