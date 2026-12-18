@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useState, lazy, Suspense, useEffect } from "react";
 import { Helmet } from "react-helmet-async";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Users, User, Sparkles, Link2, Wifi, Gamepad2 } from "lucide-react";
+import { Users, User, Gamepad2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { GameLobby } from "@/components/GameLobby";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { GameShell } from "@/components/GameShell";
@@ -93,18 +94,15 @@ const Index = () => {
           <title>Page not found — {SITE_NAME}</title>
           <meta name="robots" content="noindex" />
         </Helmet>
-        <div className="min-h-screen flex flex-col items-center justify-center gap-5 px-6 text-center">
-          <p className="font-display text-6xl font-bold text-primary">404</p>
-          <h1 className="font-display text-2xl font-semibold">This screen doesn't exist</h1>
-          <p className="text-muted-foreground text-sm max-w-xs">
-            The link may be mistyped or the game was renamed.
+        <div className="min-h-[100dvh] flex flex-col items-center justify-center gap-5 px-6 text-center">
+          <p className="font-brand text-8xl font-bold text-primary">404</p>
+          <h1 className="font-brand text-3xl font-bold">This page doesn't exist</h1>
+          <p className="max-w-xs text-sm text-muted-foreground">
+            The link may be mistyped, or the game was renamed.
           </p>
-          <button
-            onClick={() => navigate("/")}
-            className="h-12 px-6 rounded-xl bg-primary text-primary-foreground font-semibold"
-          >
+          <Button variant="sticker" size="lg" onClick={() => navigate("/")}>
             Back to all games
-          </button>
+          </Button>
         </div>
       </GameShell>
     );
@@ -173,10 +171,9 @@ function Hub({ onSelect }: { onSelect: (slug: string) => void }) {
         <link rel="canonical" href={`${SITE_URL}/`} />
       </Helmet>
 
-      <div className="min-h-screen flex flex-col">
-        {/* Top bar */}
+      <div className="min-h-[100dvh] flex flex-col">
         <header
-          className="sticky top-0 z-30 border-b border-border/60 bg-background/70 backdrop-blur-xl"
+          className="sticky top-0 z-30 border-b-[3px] border-foreground bg-background"
           style={{ paddingTop: "env(safe-area-inset-top)" }}
         >
           <div className="mx-auto max-w-6xl px-4 sm:px-6 h-16 flex items-center justify-between">
@@ -187,39 +184,36 @@ function Hub({ onSelect }: { onSelect: (slug: string) => void }) {
               aria-label={`${SITE_NAME} home`}
             >
               <img src="/favicon.svg" alt="" width={36} height={36} className="w-9 h-9" />
-              <span className="font-display text-lg font-bold tracking-tight">{SITE_NAME}</span>
+              <span className="font-brand text-2xl font-bold tracking-tight">{SITE_NAME}</span>
             </a>
             <SettingsDrawer />
           </div>
         </header>
 
         <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6">
-          {/* Hero */}
           <section className="pt-10 pb-8 sm:pt-16 sm:pb-12">
-            <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card/60 px-3 py-1 text-[11px] font-medium tracking-wide text-muted-foreground">
-              <Sparkles className="w-3.5 h-3.5 text-accent" />
-              Peer-to-peer · no account needed
-            </span>
-            <h1 className="mt-4 font-display text-[2.1rem] leading-[1.05] sm:text-6xl font-bold tracking-tight">
+            <h1 className="font-brand text-[2.75rem] leading-[1.05] sm:text-7xl font-bold tracking-tight">
               Ten games.
               <br />
-              <span className="text-primary">One code</span> to your friend.
+              <span className="mt-2 inline-block -rotate-2 rounded-2xl border-[3px] border-foreground bg-accent px-3 text-accent-foreground sm:px-4">
+                One code
+              </span>{" "}
+              to your friend.
             </h1>
-            <p className="mt-4 max-w-lg text-[15px] sm:text-lg leading-relaxed text-muted-foreground">
+            <p className="mt-5 max-w-lg text-base sm:text-lg leading-relaxed text-muted-foreground">
               Pick a game, share a four-letter code, and play together in the browser.
               Nothing to install, nothing to sign up for.
             </p>
 
-            <div className="mt-7 flex flex-wrap items-center gap-2">
+            <div className="mt-7 flex flex-wrap items-center gap-3">
               <FilterChip active={filter === "all"} onClick={() => setFilter("all")} icon={Gamepad2} label={`All ${GAMES.length}`} />
               <FilterChip active={filter === "duo"} onClick={() => setFilter("duo")} icon={Users} label="2 players" />
               <FilterChip active={filter === "solo"} onClick={() => setFilter("solo")} icon={User} label="Solo" />
             </div>
           </section>
 
-          {/* Bento grid */}
           <section aria-label="Games">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 [grid-auto-flow:dense]">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-5 [grid-auto-flow:dense]">
               {games.map((g, i) => (
                 <HubTile
                   key={g.id}
@@ -227,6 +221,7 @@ function Hub({ onSelect }: { onSelect: (slug: string) => void }) {
                   title={g.title}
                   tagline={g.tagline}
                   players={g.players}
+                  solo={g.solo}
                   size={filter === "all" ? g.size : g.size === "lg" ? "md" : g.size}
                   index={i}
                   href={`/play/${g.slug}`}
@@ -236,26 +231,25 @@ function Hub({ onSelect }: { onSelect: (slug: string) => void }) {
             </div>
           </section>
 
-          {/* How it works */}
           <section className="mt-14 sm:mt-20">
-            <h2 className="font-display text-xl sm:text-2xl font-semibold tracking-tight">
+            <h2 className="font-brand text-2xl sm:text-3xl font-bold tracking-tight">
               How playing together works
             </h2>
-            <div className="mt-5 grid gap-3 sm:grid-cols-3">
-              <Step n="01" icon={Gamepad2} title="Pick a game" body="Choose any two-player game from the deck." />
-              <Step n="02" icon={Link2} title="Share the code" body="Your device creates a four-letter room code. Send it however you like." />
-              <Step n="03" icon={Wifi} title="Play in real time" body="Moves go straight between your two devices. A public server only introduces them." />
+            <div className="mt-5 grid gap-4 sm:grid-cols-3 sm:gap-5">
+              <Step n="1" tone="bg-primary text-primary-foreground" title="Pick a game" body="Choose any two-player game from the deck." />
+              <Step n="2" tone="bg-accent text-accent-foreground" title="Share the code" body="Your device creates a four-letter room code. Send it however you like." />
+              <Step n="3" tone="bg-secondary text-secondary-foreground" title="Play in real time" body="Moves go straight between your two devices. A public server only introduces them." />
             </div>
           </section>
         </main>
 
-        <footer className="mt-16 border-t border-border/60">
+        <footer className="mt-16 border-t-[3px] border-foreground">
           <div className="mx-auto max-w-6xl px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <img src="/favicon.svg" alt="" width={24} height={24} loading="lazy" className="w-6 h-6" />
-              <span className="font-display text-sm font-semibold">{SITE_NAME}</span>
+              <img src="/favicon.svg" alt="" width={28} height={28} loading="lazy" className="w-7 h-7" />
+              <span className="font-brand text-lg font-bold">{SITE_NAME}</span>
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-sm text-muted-foreground">
               No account · no analytics · peer-to-peer
             </p>
           </div>
@@ -273,11 +267,11 @@ function FilterChip({
       onClick={onClick}
       aria-pressed={active}
       className={[
-        "inline-flex items-center gap-2 h-10 px-4 rounded-full text-sm font-medium transition-colors",
-        "border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "inline-flex items-center gap-2 h-11 px-5 rounded-full border-[3px] border-foreground text-sm font-semibold",
+        "transition-[transform,box-shadow] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
         active
-          ? "bg-primary text-primary-foreground border-transparent"
-          : "bg-card/60 text-muted-foreground border-border hover:text-foreground",
+          ? "bg-primary text-primary-foreground shadow-[3px_3px_0_hsl(var(--foreground))]"
+          : "bg-card text-foreground hover:bg-secondary",
       ].join(" ")}
       style={{ touchAction: "manipulation" }}
     >
@@ -287,16 +281,13 @@ function FilterChip({
   );
 }
 
-function Step({ n, icon: Icon, title, body }: { n: string; icon: typeof Users; title: string; body: string }) {
+function Step({ n, tone, title, body }: { n: string; tone: string; title: string; body: string }) {
   return (
-    <div className="rounded-2xl border border-border bg-card/50 p-5">
-      <div className="flex items-center gap-3">
-        <span className="grid place-items-center w-9 h-9 rounded-xl bg-primary/15 text-primary">
-          <Icon className="w-4.5 h-4.5" />
-        </span>
-        <span className="font-mono text-xs text-muted-foreground">{n}</span>
-      </div>
-      <h3 className="mt-3 font-display text-base font-semibold">{title}</h3>
+    <div className="rounded-3xl border-[3px] border-foreground bg-card p-5 shadow-[4px_4px_0_hsl(var(--foreground))]">
+      <span className={`grid h-10 w-10 place-items-center rounded-full border-[3px] border-foreground font-brand text-lg font-bold ${tone}`}>
+        {n}
+      </span>
+      <h3 className="mt-3 font-brand text-xl font-bold">{title}</h3>
       <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{body}</p>
     </div>
   );

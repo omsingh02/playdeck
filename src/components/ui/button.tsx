@@ -21,6 +21,8 @@ const buttonVariants = cva(
         link: "text-primary underline-offset-4 hover:underline",
         game: "bg-gradient-to-r from-primary/20 to-accent/20 border border-primary/30 text-foreground hover:from-primary/30 hover:to-accent/30 hover:border-primary/50",
         accent: "bg-accent text-accent-foreground hover:bg-accent/90 box-glow-accent",
+        sticker:
+          "border-[3px] border-foreground bg-primary text-primary-foreground shadow-[3px_3px_0_hsl(var(--foreground))] hover:-translate-y-0.5 hover:shadow-[5px_5px_0_hsl(var(--foreground))] active:translate-x-0.5 active:translate-y-0.5 active:scale-100 active:shadow-none",
       },
       size: {
         default: "h-11 px-5 py-2",

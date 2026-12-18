@@ -1,13 +1,14 @@
+import { User, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getTheme, type GameThemeId } from "@/lib/gameThemes";
 import { PREVIEW_BY_ID } from "./HubPreviews";
-import { ArrowUpRight } from "lucide-react";
 
 interface HubTileProps {
   id: Exclude<GameThemeId, "lobby">;
   title: string;
   tagline: string;
   players: string;
+  solo: boolean;
   size?: "sm" | "md" | "lg";
   href: string;
   onSelect: () => void;
@@ -15,15 +16,11 @@ interface HubTileProps {
 }
 
 export function HubTile({
-  id, title, tagline, players, size = "md", href, onSelect, index = 0,
+  id, title, tagline, players, solo, size = "md", href, onSelect, index = 0,
 }: HubTileProps) {
   const theme = getTheme(id);
   const Preview = PREVIEW_BY_ID[id];
-
-  const sizeClass =
-    size === "lg"
-      ? "col-span-2 row-span-2 aspect-square"
-      : "col-span-1 row-span-1 aspect-[4/5] sm:aspect-square";
+  const PlayersIcon = solo ? User : Users;
 
   return (
     <a
@@ -34,50 +31,38 @@ export function HubTile({
         e.preventDefault();
         onSelect();
       }}
-      style={{ background: theme.tileGradient, animationDelay: `${Math.min(index, 9) * 45}ms` }}
+      style={{ animationDelay: `${Math.min(index, 9) * 45}ms` }}
       className={cn(
-        "group relative block overflow-hidden rounded-3xl text-left isolate",
-        "border border-white/10 shadow-[0_8px_30px_-12px_rgba(0,0,0,0.8)]",
-        "transition-transform duration-300 ease-out will-change-transform",
-        "hover:-translate-y-1 active:scale-[0.985]",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+        "flex flex-col overflow-hidden rounded-3xl border-[3px] border-foreground bg-card text-left",
+        "shadow-[4px_4px_0_hsl(var(--foreground))] transition-[transform,box-shadow] duration-150",
+        "hover:-translate-y-0.5 hover:shadow-[6px_6px_0_hsl(var(--foreground))]",
+        "active:translate-x-1 active:translate-y-1 active:shadow-none",
+        "focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
         "animate-fade-in-up",
-        sizeClass
+        size === "lg" ? "col-span-2 row-span-2" : "col-span-1"
       )}
       aria-label={`${title} — ${tagline}, ${players}`}
     >
-      <div className="absolute inset-0 transition-transform duration-500 group-hover:scale-[1.04]">
-        <Preview className="w-full h-full object-cover" />
-      </div>
-
-      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/5" />
-
       <div
-        aria-hidden
-        className="absolute -inset-px rounded-3xl opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"
-        style={{ boxShadow: `0 0 40px ${theme.accentHex}44, inset 0 0 32px ${theme.accentHex}1f` }}
-      />
-
-      <div className="relative z-10 h-full flex flex-col justify-between p-4 sm:p-5">
-        <div className="flex items-start justify-between gap-2">
-          <span className="text-[10px] font-medium uppercase tracking-[0.14em] px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-sm border border-white/15 text-white/85">
-            {players}
-          </span>
-          <span className="grid place-items-center w-8 h-8 rounded-full bg-white/10 border border-white/15 text-white/80 opacity-0 -translate-y-1 transition-all duration-300 group-hover:opacity-100 group-hover:translate-y-0">
-            <ArrowUpRight className="w-4 h-4" />
-          </span>
-        </div>
-        <div>
-          <h3
-            className={cn(
-              "font-display text-white font-bold leading-tight drop-shadow",
-              size === "lg" ? "text-2xl sm:text-3xl" : "text-base sm:text-lg"
-            )}
-          >
-            {title}
-          </h3>
-          <p className="text-white/70 text-xs sm:text-sm mt-1 drop-shadow">{tagline}</p>
-        </div>
+        className={cn("relative border-b-[3px] border-foreground", size === "lg" ? "min-h-0 flex-1" : "aspect-square")}
+        style={{ background: `hsl(${theme.vars["--background"]})` }}
+      >
+        <Preview className="absolute inset-0 h-full w-full" />
+        <span
+          className={cn(
+            "absolute left-3 top-3 inline-flex items-center gap-1 rounded-full border-2 border-foreground px-2.5 py-0.5 text-xs font-semibold",
+            solo ? "bg-accent text-accent-foreground" : "bg-primary text-primary-foreground"
+          )}
+        >
+          <PlayersIcon className="h-3 w-3" />
+          {players}
+        </span>
+      </div>
+      <div className="px-4 py-3">
+        <h3 className={cn("font-brand font-bold leading-tight", size === "lg" ? "text-2xl" : "text-lg sm:text-xl")}>
+          {title}
+        </h3>
+        <p className="text-sm text-muted-foreground">{tagline}</p>
       </div>
     </a>
   );
