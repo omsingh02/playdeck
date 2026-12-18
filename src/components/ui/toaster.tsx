@@ -1,5 +1,10 @@
+import type { CSSProperties } from "react";
 import { useToast } from "@/hooks/use-toast";
+import { getTheme } from "@/lib/gameThemes";
 import { Toast, ToastClose, ToastDescription, ToastProvider, ToastTitle, ToastViewport } from "@/components/ui/toast";
+
+// Toasts render at the app root, outside any themed wrapper.
+const LOBBY_VARS = getTheme("lobby").vars as CSSProperties;
 
 export function Toaster() {
   const { toasts } = useToast();
@@ -18,7 +23,7 @@ export function Toaster() {
           </Toast>
         );
       })}
-      <ToastViewport />
+      <ToastViewport style={LOBBY_VARS} />
     </ToastProvider>
   );
 }
