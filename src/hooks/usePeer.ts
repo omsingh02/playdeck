@@ -19,6 +19,11 @@ export interface UsePeerReturn extends PeerSnapshot {
    * `lastMessage`, which only mirrors the newest message and can skip a burst.
    */
   subscribe: (handler: (data: unknown) => void) => () => void;
+  /**
+   * For a game board. Same stream as `subscribe`, but anything that arrived
+   * before the board mounted is replayed first, so an early first move is not lost.
+   */
+  attach: (handler: (data: unknown) => void) => () => void;
 }
 
 /**
@@ -61,6 +66,7 @@ export function usePeer(onMessage?: (data: unknown) => void, options: UsePeerOpt
       sendData: session.sendData,
       disconnect: session.disconnect,
       subscribe: session.subscribe,
+      attach: session.attach,
     }),
     [session],
   );

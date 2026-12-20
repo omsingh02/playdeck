@@ -85,6 +85,8 @@ export const TIMING = {
 export const MAX_RECONNECT_ATTEMPTS = 5;
 const MAX_ROOM_CODE_TRIES = 5;
 const MAX_SIGNALING_RETRIES = 5;
+/** Most messages kept for a board that has not mounted yet. */
+export const HELD_LIMIT = 100;
 
 export interface PeerSnapshot {
   /** The four-letter room code, for both host and guest. */
@@ -136,6 +138,10 @@ export class PeerSession {
   private snap: PeerSnapshot = IDLE;
   private readonly changeListeners = new Set<() => void>();
   private readonly subscribers = new Set<(data: unknown) => void>();
+  /** Boards currently listening (see `attach`). */
+  private readonly attached = new Set<(data: unknown) => void>();
+  /** Messages that arrived while no board was attached, oldest first. */
+  private held: unknown[] = [];
 
   private readonly timers = new Set<Timer>();
   private readonly leaving = new Set<Farewell>();
@@ -191,6 +197,30 @@ export class PeerSession {
       this.subscribers.delete(handler);
     };
   };
+
+  /**
+   * Like `subscribe`, but for the board. The other player's game can be a lazy
+   * chunk away from mounting when the first move arrives, so anything delivered
+   * while no board was attached is held and handed over, in order, to the next
+   * board that attaches. Held messages are dropped when the room ends.
+   */
+  attach = (handler: (data: unknown) => void): (() => void) => {
+    this.attached.add(handler);
+    const backlog = this.held;
+    this.held = [];
+    for (const data of backlog) this.callHandler(handler, data);
+    return () => {
+      this.attached.delete(handler);
+    };
+  };
+
+  private callHandler(handler: (data: unknown) => void, data: unknown): void {
+    try {
+      handler(data);
+    } catch (error) {
+      console.error("[playdeck] a message handler threw", error);
+    }
+  }
 
   private set(patch: Partial<PeerSnapshot>): void {
     const next = { ...this.snap, ...patch };
@@ -303,6 +333,7 @@ export class PeerSession {
   private reset(): void {
     this.epoch++;
     this.ledger.reset();
+    this.held = [];
     this.seat = null;
     this.sessionId = "";
     this.hostPeerId = "";
@@ -784,12 +815,12 @@ export class PeerSession {
 
   private deliver(envelope: EnvelopeOf<"data">): void {
     if (!this.ledger.accept(envelope.seq)) return;
-    for (const handler of [...this.subscribers]) {
-      try {
-        handler(envelope.data);
-      } catch (error) {
-        console.error("[playdeck] a message handler threw", error);
-      }
+    for (const handler of [...this.subscribers]) this.callHandler(handler, envelope.data);
+    if (this.attached.size === 0) {
+      this.held.push(envelope.data);
+      if (this.held.length > HELD_LIMIT) this.held.shift();
+    } else {
+      for (const handler of [...this.attached]) this.callHandler(handler, envelope.data);
     }
     this.set({ lastMessage: envelope.data });
   }

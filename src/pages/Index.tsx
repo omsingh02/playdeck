@@ -89,8 +89,9 @@ const Index = () => {
       isHost: peer.isHost,
       sendData: isOnline ? peer.sendData : undefined,
       lastMessage: peer.lastMessage,
+      attach: peer.attach,
     }),
-    [goHome, isOnline, peer.isHost, peer.sendData, peer.lastMessage]
+    [goHome, isOnline, peer.isHost, peer.sendData, peer.lastMessage, peer.attach]
   );
 
   const renderGame = (id: GameId) => {
