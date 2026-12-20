@@ -39,6 +39,15 @@ describe("RematchBanner", () => {
     expect(onAccept).not.toHaveBeenCalled();
   });
 
+  it("paints its own solid background, so its white text is readable on a light screen", () => {
+    // A translucent black over Dots & Boxes' cream paper came out as #8E8C84: white on that is 3.37:1,
+    // under the 4.5:1 that small text needs. Solid slate-900 against white is about 17:1.
+    setup("offered");
+    const classes = screen.getByRole("status").className.split(/\s+/);
+    expect(classes).toContain("bg-slate-900");
+    expect(classes.filter((name) => /^bg-.+\/\d+$/.test(name))).toEqual([]);
+  });
+
   it("only lets a declined player close the notice", () => {
     const { onAccept, onDecline, onDismiss } = setup("declined");
     expect(screen.getByRole("status").textContent).toContain("passed on a rematch");

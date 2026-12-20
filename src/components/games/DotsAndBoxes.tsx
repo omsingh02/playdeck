@@ -1,49 +1,36 @@
-import { useState, useCallback, useEffect, useRef, useMemo } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, RotateCcw } from "lucide-react";
 import { useFeedback } from "@/lib/feedback/useFeedback";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
+import { useDuoSession, type MoveEvent } from "@/hooks/useDuoSession";
+import { RematchBanner } from "@/components/RematchBanner";
+import { GRID, boxKey, dotsAndBoxes, lineKey, type DotsState, type DotsTally, type LineType } from "@/lib/engines/dotsandboxes";
 
 interface DotsAndBoxesProps {
   onBack: () => void;
   isOnline?: boolean;
   isHost?: boolean;
-  sendData?: <T>(data: T) => void;
-  lastMessage?: unknown;
+  sendData?: (data: unknown) => void;
+  /** `usePeer().attach`: the other player's lines and rematch messages. */
+  attach?: (handler: (data: unknown) => void) => () => void;
 }
-
-const GRID = 5; // 5x5 dots = 4x4 boxes
-const TOTAL = (GRID - 1) * (GRID - 1);
-
-type LineType = "h" | "v";
-interface Line { type: LineType; row: number; col: number; }
-
-const lineKey = (l: Line) => `${l.type}-${l.row}-${l.col}`;
 
 const P1_COLOR = "#1d4ed8"; // blue ink
 const P2_COLOR = "#dc2626"; // red ink
 
-export function DotsAndBoxes({ onBack, isOnline, isHost, sendData, lastMessage }: DotsAndBoxesProps) {
+/** The finish chime is two notes, this far apart. */
+const CHIME_GAP_MS = 150;
+
+export function DotsAndBoxes({ onBack, isOnline = false, isHost = true, sendData, attach }: DotsAndBoxesProps) {
   useAmbientMusic(true, "strategic");
-
-  const [lines, setLines] = useState<Set<string>>(new Set());
-  const [boxes, setBoxes] = useState<Map<string, 1 | 2>>(new Map());
-  const [currentPlayer, setCurrentPlayer] = useState<1 | 2>(1);
-  const [scores, setScores] = useState<[number, number]>([0, 0]);
-  const [gameOver, setGameOver] = useState(false);
   const { audio, vibrate } = useFeedback();
-  const linesRef = useRef(lines);
-  const boxesRef = useRef(boxes);
-  const cpRef = useRef(currentPlayer);
-  const scoresRef = useRef(scores);
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
 
-  useEffect(() => { linesRef.current = lines; }, [lines]);
-  useEffect(() => { boxesRef.current = boxes; }, [boxes]);
-  useEffect(() => { cpRef.current = currentPlayer; }, [currentPlayer]);
-  useEffect(() => { scoresRef.current = scores; }, [scores]);
-
-  const myPlayer: 1 | 2 = isOnline ? (isHost ? 1 : 2) : currentPlayer;
-  const isMyTurn = !isOnline || myPlayer === currentPlayer;
+  useEffect(() => {
+    const pending = timers.current;
+    return () => pending.forEach(clearTimeout);
+  }, []);
 
   const tone = useCallback((freq: number, dur = 0.1) => {
     try {
@@ -60,77 +47,54 @@ export function DotsAndBoxes({ onBack, isOnline, isHost, sendData, lastMessage }
     } catch { /* Audio is optional: a blocked AudioContext must not stop the game. */ }
   }, [audio]);
 
-  const placeLine = useCallback((line: Line, fromNet = false) => {
-    const key = lineKey(line);
-    if (linesRef.current.has(key)) return;
-    if (!fromNet && !isMyTurn) return;
-
-    const newLines = new Set(linesRef.current); newLines.add(key);
-    setLines(newLines);
-
-    // count completed boxes for the player who just drew
-    const player = cpRef.current;
-    const adj: { row: number; col: number }[] = [];
-    if (line.type === "h") {
-      if (line.row > 0) adj.push({ row: line.row - 1, col: line.col });
-      if (line.row < GRID - 1) adj.push({ row: line.row, col: line.col });
-    } else {
-      if (line.col > 0) adj.push({ row: line.row, col: line.col - 1 });
-      if (line.col < GRID - 1) adj.push({ row: line.row, col: line.col });
-    }
-    let completed = 0;
-    const nextBoxes = new Map(boxesRef.current);
-    for (const { row, col } of adj) {
-      if (row < 0 || row >= GRID - 1 || col < 0 || col >= GRID - 1) continue;
-      const top    = lineKey({ type: "h", row, col });
-      const bottom = lineKey({ type: "h", row: row + 1, col });
-      const left   = lineKey({ type: "v", row, col });
-      const right  = lineKey({ type: "v", row, col: col + 1 });
-      if (newLines.has(top) && newLines.has(bottom) && newLines.has(left) && newLines.has(right)) {
-        const bk = `${row}-${col}`;
-        if (!nextBoxes.has(bk)) { nextBoxes.set(bk, player); completed++; }
+  // Sound and buzz only. Which boxes a line closes and whose turn comes next are the engine's call.
+  const onMove = useCallback(
+    ({ state, source }: MoveEvent<DotsState>) => {
+      const closed = state.completed.length;
+      if (closed > 0) {
+        tone(660 + closed * 80, 0.18);
+        if (source === "local") vibrate(20);
+      } else {
+        tone(420, 0.06);
+        if (source === "local") vibrate(8);
       }
-    }
-    if (completed > 0) {
-      setBoxes(nextBoxes);
-      tone(660 + completed * 80, 0.18);
-      if (!fromNet) vibrate(20);
-    } else {
-      tone(420, 0.06);
-      if (!fromNet) vibrate(8);
-    }
+      if (state.outcome.kind !== "playing") {
+        tone(523, 0.3);
+        const timer = setTimeout(() => {
+          timers.current.delete(timer);
+          tone(784, 0.4);
+        }, CHIME_GAP_MS);
+        timers.current.add(timer);
+      }
+    },
+    [tone, vibrate],
+  );
 
-    const newScores: [number, number] = [...scoresRef.current];
-    newScores[player - 1] += completed;
-    setScores(newScores);
+  const session = useDuoSession<DotsState, DotsTally>({ engine: dotsAndBoxes, isOnline, isHost, sendData, attach, onMove });
+  const { state } = session;
+  const currentPlayer = state.turn;
+  const scores: [number, number] = [state.scores[1], state.scores[2]];
+  const gameOver = state.outcome.kind !== "playing";
+  const isMyTurn = session.mySeat === null || state.turn === session.mySeat;
+  // 0 is a tie.
+  const winner = state.outcome.kind === "win" ? state.outcome.seat : state.outcome.kind === "draw" ? 0 : null;
 
-    if (newScores[0] + newScores[1] >= TOTAL) {
-      setGameOver(true);
-      tone(523, 0.3); setTimeout(() => tone(784, 0.4), 150);
-    } else if (completed === 0) {
-      setCurrentPlayer(player === 1 ? 2 : 1);
-    }
+  const draw = (type: LineType, row: number, col: number) => {
+    session.play({ type, row, col });
+  };
 
-    if (!fromNet && isOnline && sendData) sendData({ type: "move", line });
-  }, [isMyTurn, isOnline, sendData, tone, vibrate]);
-
-  const resetGame = useCallback((fromNet = false) => {
-    setLines(new Set()); setBoxes(new Map());
-    setCurrentPlayer(1); setScores([0, 0]); setGameOver(false);
-    if (!fromNet && isOnline && sendData) sendData({ type: "reset" });
-  }, [isOnline, sendData]);
-
-  useEffect(() => {
-    if (!lastMessage || !isOnline) return;
-    const msg = lastMessage as { type: string; line?: Line };
-    if (msg.type === "move" && msg.line) placeLine(msg.line, true);
-    if (msg.type === "reset") resetGame(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastMessage]);
+  // On one device this starts the next round at once. Online it asks the other player.
+  const resetGame = () => session.requestRematch();
 
   const p1Label = isOnline ? (isHost ? "YOU" : "OPP") : "P1";
   const p2Label = isOnline ? (isHost ? "OPP" : "YOU") : "P2";
-  const winner = gameOver ? (scores[0] > scores[1] ? 1 : scores[1] > scores[0] ? 2 : 0) : null;
+
+  const resultLine = (() => {
+    if (winner === null) return "";
+    if (winner === 0) return "Tie game!";
+    const who = isOnline ? (winner === session.mySeat ? "You win" : "Opponent wins") : `P${winner} wins`;
+    return `${who} ${scores[winner - 1]}–${scores[2 - winner]}!`;
+  })();
 
   // SVG geometry
   const CELL = 56;
@@ -144,7 +108,7 @@ export function DotsAndBoxes({ onBack, isOnline, isHost, sendData, lastMessage }
           <ArrowLeft className="w-5 h-5" />
         </Button>
         <h1 className="text-stone-900 font-bold text-xl" style={{ fontFamily: "Patrick Hand, cursive" }}>Dots &amp; Boxes</h1>
-        <Button variant="ghost" size="icon" onClick={() => resetGame()} className="h-11 w-11 rounded-full text-stone-800 hover:bg-stone-900/10">
+        <Button variant="ghost" size="icon" onClick={resetGame} className="h-11 w-11 rounded-full text-stone-800 hover:bg-stone-900/10">
           <RotateCcw className="w-5 h-5" />
         </Button>
       </header>
@@ -159,9 +123,7 @@ export function DotsAndBoxes({ onBack, isOnline, isHost, sendData, lastMessage }
       {/* Status */}
       <div className="text-center min-h-[24px] mb-1" style={{ fontFamily: "Patrick Hand, cursive" }}>
         {gameOver ? (
-          <span className="text-stone-900 text-lg font-bold">
-            {winner === 0 ? "Tie game!" : `${winner === 1 ? p1Label : p2Label} wins ${scores[winner - 1]}–${scores[2 - winner]}!`}
-          </span>
+          <span className="text-stone-900 text-lg font-bold">{resultLine}</span>
         ) : (
           <span className="text-stone-700 text-base">{isMyTurn ? "Your turn — connect two dots" : "Opponent thinking…"}</span>
         )}
@@ -178,7 +140,7 @@ export function DotsAndBoxes({ onBack, isOnline, isHost, sendData, lastMessage }
             {/* boxes */}
             {Array.from({ length: GRID - 1 }).map((_, r) =>
               Array.from({ length: GRID - 1 }).map((_, c) => {
-                const owner = boxes.get(`${r}-${c}`);
+                const owner = state.boxes[boxKey(r, c)];
                 if (!owner) return null;
                 const x = PAD + c * CELL + CELL / 2;
                 const y = PAD + r * CELL + CELL / 2;
@@ -198,10 +160,8 @@ export function DotsAndBoxes({ onBack, isOnline, isHost, sendData, lastMessage }
             {/* horizontal lines */}
             {Array.from({ length: GRID }).map((_, r) =>
               Array.from({ length: GRID - 1 }).map((_, c) => {
-                const key = lineKey({ type: "h", row: r, col: c });
-                const placed = lines.has(key);
+                const placed = lineKey({ type: "h", row: r, col: c }) in state.lines;
                 const x1 = PAD + c * CELL, x2 = PAD + (c + 1) * CELL, y = PAD + r * CELL;
-                const dx = (Math.random() - 0.5) * 2; // sketchy
                 return (
                   <g key={`h-${r}-${c}`}>
                     {placed ? (
@@ -212,7 +172,7 @@ export function DotsAndBoxes({ onBack, isOnline, isHost, sendData, lastMessage }
                         x1={x1} y1={y} x2={x2} y2={y}
                         stroke="transparent" strokeWidth="20" strokeLinecap="round"
                         style={{ cursor: isMyTurn && !gameOver ? "pointer" : "default" }}
-                        onPointerDown={() => placeLine({ type: "h", row: r, col: c })}
+                        onPointerDown={() => draw("h", r, c)}
                       />
                     )}
                   </g>
@@ -223,8 +183,7 @@ export function DotsAndBoxes({ onBack, isOnline, isHost, sendData, lastMessage }
             {/* vertical lines */}
             {Array.from({ length: GRID - 1 }).map((_, r) =>
               Array.from({ length: GRID }).map((_, c) => {
-                const key = lineKey({ type: "v", row: r, col: c });
-                const placed = lines.has(key);
+                const placed = lineKey({ type: "v", row: r, col: c }) in state.lines;
                 const x = PAD + c * CELL, y1 = PAD + r * CELL, y2 = PAD + (r + 1) * CELL;
                 return (
                   <g key={`v-${r}-${c}`}>
@@ -236,7 +195,7 @@ export function DotsAndBoxes({ onBack, isOnline, isHost, sendData, lastMessage }
                         x1={x} y1={y1} x2={x} y2={y2}
                         stroke="transparent" strokeWidth="20" strokeLinecap="round"
                         style={{ cursor: isMyTurn && !gameOver ? "pointer" : "default" }}
-                        onPointerDown={() => placeLine({ type: "v", row: r, col: c })}
+                        onPointerDown={() => draw("v", r, c)}
                       />
                     )}
                   </g>
@@ -254,9 +213,21 @@ export function DotsAndBoxes({ onBack, isOnline, isHost, sendData, lastMessage }
         </div>
       </main>
 
-      {gameOver && (
-        <div className="px-4 pb-3" style={{ paddingBottom: "max(env(safe-area-inset-bottom), 12px)" }}>
-          <Button onClick={() => resetGame()} size="lg" className="w-full h-12 font-bold">New Round</Button>
+      {(gameOver || (isOnline && session.rematch !== "none")) && (
+        <div className="px-4 pb-3 flex flex-col gap-3" style={{ paddingBottom: "max(env(safe-area-inset-bottom), 12px)" }}>
+          {isOnline && (
+            <RematchBanner
+              rematch={session.rematch}
+              onAccept={session.requestRematch}
+              onDecline={session.declineRematch}
+              onDismiss={session.dismissRematch}
+            />
+          )}
+          {gameOver && session.rematch === "none" && (
+            <Button onClick={resetGame} size="lg" className="w-full h-12 font-bold">
+              {isOnline ? "Ask for a rematch" : "New Round"}
+            </Button>
+          )}
         </div>
       )}
     </div>

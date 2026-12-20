@@ -28,10 +28,12 @@ export type Rejection =
   | "not_your_turn"
   /** The cell or column does not exist. */
   | "out_of_range"
-  /** The cell already holds a mark. */
+  /** The cell already holds a mark, or the line is already drawn. */
   | "occupied"
   /** The column has no room left. */
-  | "column_full";
+  | "column_full"
+  /** The cell is free and on the board, but the rules do not allow the move (a Reversi move that flips nothing). */
+  | "illegal_move";
 
 export type MoveResult<State, Line> =
   | { ok: true; state: State; outcome: Outcome<Line> }

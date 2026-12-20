@@ -6,6 +6,7 @@ import { SettingsProvider } from "@/contexts/SettingsContext";
 import { ConnectFour } from "@/components/games/ConnectFour";
 import { DotsAndBoxes } from "@/components/games/DotsAndBoxes";
 import { installFakeAudio, stubVibrate, type FakeAudioHandle } from "@/test/fakeAudio";
+import { fakeWire } from "@/test/fakeWire";
 
 /**
  * Real games, real settings. Before the shared feedback layer, Connect Four and
@@ -88,13 +89,10 @@ describe("Dots and Boxes", () => {
 
   it("does not vibrate for an opponent's move that arrives over the network", () => {
     stubSettings(true, true);
-    const move = { type: "move", line: { type: "h", row: 0, col: 0 } };
-    const { rerender } = wrap(<DotsAndBoxes onBack={() => {}} isOnline isHost={false} sendData={() => {}} lastMessage={null} />);
-    rerender(
-      <SettingsProvider>
-        <DotsAndBoxes onBack={() => {}} isOnline isHost={false} sendData={() => {}} lastMessage={move} />
-      </SettingsProvider>,
-    );
+    const wire = fakeWire();
+    wrap(<DotsAndBoxes onBack={() => {}} isOnline isHost={false} sendData={wire.sendData} attach={wire.attach} />);
+    // The host moves first in round 0.
+    wire.receive({ type: "move", round: 0, move: { type: "h", row: 0, col: 0 } });
     // The tone proves the opponent's move was applied; the guard under test is that it does not buzz.
     expect(audio.oscillators()).toBe(1);
     expect(vib.spy).not.toHaveBeenCalled();
