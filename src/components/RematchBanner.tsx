@@ -27,7 +27,7 @@ export function RematchBanner({ rematch, onAccept, onDecline, onDismiss }: Remat
   return (
     <div
       role="status"
-      className="mx-auto flex w-full max-w-md items-center justify-between gap-3 rounded-xl border border-white/15 bg-black/40 px-4 py-2.5 text-sm text-white backdrop-blur-sm"
+      className="mx-auto flex w-full max-w-md items-center justify-between gap-3 rounded-xl border border-white/15 bg-slate-900 px-4 py-2.5 text-sm text-white shadow-lg"
     >
       <span>{copy}</span>
       <span className="flex shrink-0 items-center gap-2">
