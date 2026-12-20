@@ -1,4 +1,4 @@
-import { SALT_PATTERN, parseFleet } from "./battleship";
+import { SALT_PATTERN, parseFleet, type Reveal } from "./battleship";
 
 /**
  * Committing to a Battleship fleet without showing it.
@@ -53,4 +53,20 @@ export async function commitFleet(fleet: unknown, salt: unknown): Promise<string
 export async function matchesCommit(commit: unknown, fleet: unknown, salt: unknown): Promise<boolean> {
   if (commitmentText(fleet, salt) === null) return false;
   return (await commitFleet(fleet, salt)) === commit;
+}
+
+/**
+ * What a player's reveal says about them.
+ *  - waiting        they have not shown their fleet yet
+ *  - fair           the fleet is the one they committed to, and every answer they gave fits it
+ *  - fleet_changed  the fleet they showed is not the one they committed to
+ *  - answers_false  they committed to this fleet, but some answers they gave do not fit it
+ * A changed fleet comes first: if the fleet is not theirs from the start, what the answers fit means nothing.
+ */
+export type Verdict = "waiting" | "fair" | "fleet_changed" | "answers_false";
+
+export async function verdictOn(commit: string | null, reveal: Reveal | null): Promise<Verdict> {
+  if (reveal === null) return "waiting";
+  if (!(await matchesCommit(commit, reveal.fleet, reveal.salt))) return "fleet_changed";
+  return reveal.honest ? "fair" : "answers_false";
 }

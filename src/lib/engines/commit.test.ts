@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { COMMIT_PATTERN, FLEET, SALT_PATTERN, answerFor, applyMove, initialState, shipCells, type BattleshipState, type Cell, type Placement } from "./battleship";
-import { canCommit, commitFleet, commitmentText, matchesCommit, newSalt } from "./commit";
+import { canCommit, commitFleet, commitmentText, matchesCommit, newSalt, verdictOn } from "./commit";
 import type { Seat } from "./types";
 
 const SALT = "b".repeat(32);
@@ -293,5 +293,56 @@ describe("with the engine", () => {
     let state = await finishedRound((seat) => commitFleet(FLEETS[seat], salts[seat]));
     state = play(state, { kind: "reveal", seat: 2, fleet: FLEET_B, salt: newSalt() });
     expect(await matchesCommit(state.commits[2], state.reveals[2]?.fleet, state.reveals[2]?.salt)).toBe(false);
+  });
+
+  describe("the verdict on a reveal", () => {
+    it("is waiting until the fleet has been shown, whatever was committed", async () => {
+      const salts: Record<Seat, string> = { 1: newSalt(), 2: newSalt() };
+      const state = await finishedRound((seat) => commitFleet(FLEETS[seat], salts[seat]));
+      expect(state.reveals[2]).toBeNull();
+      expect(await verdictOn(state.commits[2], state.reveals[2])).toBe("waiting");
+      expect(await verdictOn(null, null)).toBe("waiting");
+    });
+
+    it("is fair for the fleet that was committed to when every answer fits it", async () => {
+      const salts: Record<Seat, string> = { 1: newSalt(), 2: newSalt() };
+      let state = await finishedRound((seat) => commitFleet(FLEETS[seat], salts[seat]));
+      for (const seat of [1, 2] as const) state = play(state, { kind: "reveal", seat, fleet: FLEETS[seat], salt: salts[seat] });
+      expect(await verdictOn(state.commits[2], state.reveals[2])).toBe("fair");
+      expect(await verdictOn(state.commits[1], state.reveals[1])).toBe("fair");
+    });
+
+    it("says the fleet changed when it is not the one that was committed to", async () => {
+      const salts: Record<Seat, string> = { 1: newSalt(), 2: newSalt() };
+      let state = await finishedRound((seat) => commitFleet(seat === 2 ? FLEET_A : FLEETS[seat], salts[seat]));
+      state = play(state, { kind: "reveal", seat: 2, fleet: FLEET_B, salt: salts[2] });
+      expect(state.reveals[2]?.honest).toBe(true);
+      expect(await verdictOn(state.commits[2], state.reveals[2])).toBe("fleet_changed");
+    });
+
+    it("says the fleet changed when there was no commitment to compare with", async () => {
+      const salts: Record<Seat, string> = { 1: newSalt(), 2: newSalt() };
+      let state = await finishedRound((seat) => commitFleet(FLEETS[seat], salts[seat]));
+      state = play(state, { kind: "reveal", seat: 2, fleet: FLEET_B, salt: salts[2] });
+      expect(await verdictOn(null, state.reveals[2])).toBe("fleet_changed");
+    });
+
+    it("says the answers were false when the committed fleet is not the one the answers came from", async () => {
+      const salts: Record<Seat, string> = { 1: newSalt(), 2: newSalt() };
+      // Seat 2 answered every shot from FLEET_B but committed to, and shows, FLEET_A.
+      let state = await finishedRound((seat) => commitFleet(seat === 2 ? FLEET_A : FLEETS[seat], salts[seat]));
+      state = play(state, { kind: "reveal", seat: 2, fleet: FLEET_A, salt: salts[2] });
+      expect(state.reveals[2]?.honest).toBe(false);
+      expect(await verdictOn(state.commits[2], state.reveals[2])).toBe("answers_false");
+    });
+
+    it("puts a changed fleet before false answers", async () => {
+      const salts: Record<Seat, string> = { 1: newSalt(), 2: newSalt() };
+      // Committed to FLEET_B, answered from FLEET_B, but showed FLEET_A: both are wrong, and the change is what counts.
+      let state = await finishedRound((seat) => commitFleet(FLEETS[seat], salts[seat]));
+      state = play(state, { kind: "reveal", seat: 2, fleet: FLEET_A, salt: salts[2] });
+      expect(state.reveals[2]?.honest).toBe(false);
+      expect(await verdictOn(state.commits[2], state.reveals[2])).toBe("fleet_changed");
+    });
   });
 });
