@@ -31,7 +31,9 @@ export type Rejection =
   /** The cell already holds a mark. */
   | "occupied"
   /** The column has no room left. */
-  | "column_full";
+  | "column_full"
+  /** The cell is free and on the board, but the rules do not allow the move (a Reversi move that flips nothing). */
+  | "illegal_move";
 
 export type MoveResult<State, Line> =
   | { ok: true; state: State; outcome: Outcome<Line> }
