@@ -115,12 +115,14 @@ export function useDuoSession<State extends DuoState<Line>, Line>(
       const result = live.engine.applyMove(current.state, { ...fields, seat });
       if (!result.ok) return result;
       const { outcome } = result;
-      const scores: Scores =
-        outcome.kind === "win"
+      // Only the move that ends the round scores. A game may still accept moves afterwards (Battleship's
+      // fleet reveal), and those must not count the same win again.
+      const endsRound = current.state.outcome.kind === "playing" && outcome.kind !== "playing";
+      const scores: Scores = !endsRound
+        ? current.scores
+        : outcome.kind === "win"
           ? { ...current.scores, [outcome.seat]: current.scores[outcome.seat] + 1 }
-          : outcome.kind === "draw"
-            ? { ...current.scores, draws: current.scores.draws + 1 }
-            : current.scores;
+          : { ...current.scores, draws: current.scores.draws + 1 };
       commit({ ...current, state: result.state, scores });
       live.onMove?.({ state: result.state, seat, mySeat: seatOf(live.isOnline, live.isHost), source });
       return result;
