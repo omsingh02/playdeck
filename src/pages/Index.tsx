@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { GameLobby } from "@/components/GameLobby";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { GameShell } from "@/components/GameShell";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { HubTile } from "@/components/hub/HubTile";
 import { usePeer } from "@/hooks/usePeer";
 import { GAMES, GAME_BY_SLUG, SITE_NAME, SITE_URL, type GameId } from "@/lib/games";
@@ -145,7 +146,9 @@ const Index = () => {
     return (
       <GameShell themeId={game.id}>
         {head}
-        <Suspense fallback={<LoadingScreen name={game.title} />}>{renderGame(game.id)}</Suspense>
+        <ErrorBoundary resetKey={slug} onBack={goHome}>
+          <Suspense fallback={<LoadingScreen name={game.title} />}>{renderGame(game.id)}</Suspense>
+        </ErrorBoundary>
       </GameShell>
     );
   }

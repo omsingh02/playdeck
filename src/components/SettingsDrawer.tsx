@@ -7,11 +7,12 @@ import {
   Drawer,
   DrawerClose,
   DrawerContent,
+  DrawerDescription,
   DrawerHeader,
   DrawerTitle,
   DrawerTrigger,
 } from "@/components/ui/drawer";
-import { useSettings } from "@/contexts/SettingsContext";
+import { useSettings } from "@/hooks/useSettings";
 import { getTheme } from "@/lib/gameThemes";
 import { cn } from "@/lib/utils";
 
@@ -32,6 +33,9 @@ export function SettingsDrawer() {
       <DrawerContent style={LOBBY_VARS} className="border-t-[3px] border-foreground text-foreground">
         <DrawerHeader>
           <DrawerTitle className="font-brand text-2xl font-bold text-foreground">Settings</DrawerTitle>
+          <DrawerDescription className="sr-only">
+            Choose whether games play sounds, vibrate, and play background music.
+          </DrawerDescription>
         </DrawerHeader>
         <div className="px-4 pb-6 space-y-5">
           {/* Sound */}

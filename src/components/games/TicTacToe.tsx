@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { RotateCcw, Home } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
+import { cssVars } from "@/lib/css";
 
 type Player = "X" | "O" | null;
 type Board = Player[];
@@ -44,13 +45,13 @@ const ChalkX = memo(({ seed }: { seed: number }) => {
         x1={18 + j(1)} y1={18 + j(2)}
         x2={82 + j(3)} y2={82 + j(4)}
         className="chalk-draw"
-        style={{ ["--len" as any]: 110 }}
+        style={cssVars({ "--len": 110 })}
       />
       <line
         x1={82 + j(5)} y1={18 + j(6)}
         x2={18 + j(7)} y2={82 + j(8)}
         className="chalk-draw chalk-draw-2"
-        style={{ ["--len" as any]: 110 }}
+        style={cssVars({ "--len": 110 })}
       />
     </g>
   );
@@ -66,7 +67,7 @@ const ChalkO = memo(({ seed }: { seed: number }) => {
   const d = `M ${cx + rx} ${cy} a ${rx} ${ry} 0 1 1 ${-rx * 2} 0 a ${rx} ${ry} 0 1 1 ${rx * 2} 0`;
   return (
     <g className="chalk-stroke chalk-o" strokeWidth={6}>
-      <path d={d} className="chalk-draw" style={{ ["--len" as any]: 210 }} />
+      <path d={d} className="chalk-draw" style={cssVars({ "--len": 210 })} />
     </g>
   );
 });
@@ -218,7 +219,7 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, l
     if (winner && winner !== prevWinnerRef.current) {
       setScores((s) => ({ ...s, [winner]: s[winner as "X" | "O"] + 1 }));
       if (isOnline) {
-        winner === mySymbol ? playWin() : playLose();
+        if (winner === mySymbol) playWin(); else playLose();
       } else {
         playWin();
       }
@@ -369,7 +370,7 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, l
                   strokeLinecap="round"
                   vectorEffect="non-scaling-stroke"
                   className="chalk-draw"
-                  style={{ ["--len" as any]: 4, filter: "drop-shadow(0 0 3px rgba(255,255,200,0.4))" }}
+                  style={cssVars({ "--len": 4 }, { filter: "drop-shadow(0 0 3px rgba(255,255,200,0.4))" })}
                 />
               )}
             </svg>
@@ -394,13 +395,17 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, l
               <span
                 key={d.id}
                 className="pointer-events-none absolute rounded-full bg-white/60 ttt-dust"
-                style={{
-                  left: `calc(${(d.x + 0.5) * 33.333}% )`,
-                  top: `calc(${(d.y + 0.7) * 33.333}% )`,
-                  width: 6, height: 6,
-                  ["--dx" as any]: `${wobble(d.id, 10)}px`,
-                  ["--dy" as any]: `${10 + Math.abs(wobble(d.id + 1, 6))}px`,
-                }}
+                style={cssVars(
+                  {
+                    "--dx": `${wobble(d.id, 10)}px`,
+                    "--dy": `${10 + Math.abs(wobble(d.id + 1, 6))}px`,
+                  },
+                  {
+                    left: `calc(${(d.x + 0.5) * 33.333}% )`,
+                    top: `calc(${(d.y + 0.7) * 33.333}% )`,
+                    width: 6, height: 6,
+                  },
+                )}
               />
             ))}
           </div>

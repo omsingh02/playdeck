@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Home, RotateCcw, Trophy, Play, Pause, Gauge } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
+import { safeGetNumber, safeSet } from "@/lib/storage";
 
 /**
  * Snake — Nokia LCD edition.
@@ -47,10 +48,7 @@ interface SnakeProps {
 }
 
 export function Snake({ onBack }: SnakeProps) {
-  const [highScore, setHighScore] = useState(() => {
-    const saved = localStorage.getItem("snake-highscore");
-    return saved ? parseInt(saved) : 0;
-  });
+  const [highScore, setHighScore] = useState(() => safeGetNumber("snake-highscore"));
   const [score, setScore] = useState(0);
   const [gameState, setGameState] = useState<"idle" | "playing" | "paused" | "over">("idle");
   const [, forceRender] = useState(0);
@@ -120,6 +118,16 @@ export function Snake({ onBack }: SnakeProps) {
     if (queueRef.current.length < 2) queueRef.current.push(next);
   }, []);
 
+  const die = useCallback(() => {
+    shakeRef.current = 1;
+    playLose();
+    if (scoreRef.current > highScore) {
+      setHighScore(scoreRef.current);
+      safeSet("snake-highscore", String(scoreRef.current));
+    }
+    setGameState("over");
+  }, [highScore, playLose]);
+
   // Tick (game logic)
   const tick = useCallback(() => {
     if (queueRef.current.length > 0) {
@@ -163,17 +171,7 @@ export function Snake({ onBack }: SnakeProps) {
       }
       playMove();
     }
-  }, [playMove]);
-
-  const die = useCallback(() => {
-    shakeRef.current = 1;
-    playLose();
-    if (scoreRef.current > highScore) {
-      setHighScore(scoreRef.current);
-      localStorage.setItem("snake-highscore", String(scoreRef.current));
-    }
-    setGameState("over");
-  }, [highScore, playLose]);
+  }, [playMove, die]);
 
   // Render loop (rAF, decoupled from tick)
   useEffect(() => {

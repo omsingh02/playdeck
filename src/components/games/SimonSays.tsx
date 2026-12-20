@@ -2,6 +2,8 @@ import { useState, useCallback, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
+import { safeGetNumber, safeSet } from "@/lib/storage";
+import { cssVars } from "@/lib/css";
 
 interface SimonSaysProps { onBack: () => void; }
 
@@ -21,14 +23,13 @@ export function SimonSays({ onBack }: SimonSaysProps) {
   const [active, setActive] = useState<number | null>(null);
   const [state, setState] = useState<GameState>("idle");
   const [score, setScore] = useState(0);
-  const [highScore, setHighScore] = useState(() =>
-    parseInt(localStorage.getItem("simon-highscore") || "0", 10));
+  const [highScore, setHighScore] = useState(() => safeGetNumber("simon-highscore"));
   const [strict, setStrict] = useState(false);
   const ctxRef = useRef<AudioContext | null>(null);
 
   const tone = useCallback((freq: number, dur = 0.32, fail = false) => {
     try {
-      const ctx = ctxRef.current ?? (ctxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)());
+      const ctx = ctxRef.current ?? (ctxRef.current = new (window.AudioContext || window.webkitAudioContext)());
       if (ctx.state === "suspended") ctx.resume();
       const t = ctx.currentTime;
       const osc = ctx.createOscillator();
@@ -89,7 +90,7 @@ export function SimonSays({ onBack }: SimonSaysProps) {
       setScore(newScore);
       if (newScore > highScore) {
         setHighScore(newScore);
-        localStorage.setItem("simon-highscore", String(newScore));
+        safeSet("simon-highscore", String(newScore));
       }
       setTimeout(() => {
         const next = [...sequence, Math.floor(Math.random() * 4)];
@@ -98,7 +99,7 @@ export function SimonSays({ onBack }: SimonSaysProps) {
     } else setPlayerIdx(ni);
   }, [state, sequence, playerIdx, flash, tone, highScore, showSequence]);
 
-  useEffect(() => () => { if (ctxRef.current) try { ctxRef.current.close(); } catch {} }, []);
+  useEffect(() => () => { if (ctxRef.current) try { ctxRef.current.close(); } catch { /* context already closed */ } }, []);
 
   // Quadrant paths
   const quad = (i: number) => {
@@ -135,12 +136,11 @@ export function SimonSays({ onBack }: SimonSaysProps) {
                 d={quad(i)}
                 fill={active === i ? p.lit : p.color}
                 className="simon-pad"
-                style={{
-                  ["--pad-color" as any]: p.color,
+                style={cssVars({ "--pad-color": p.color }, {
                   filter: active === i ? `brightness(1.6) drop-shadow(0 0 20px ${p.color})` : "brightness(0.7)",
                   cursor: state === "input" ? "pointer" : "default",
                   pointerEvents: state === "input" ? "auto" : "none",
-                }}
+                })}
                 onPointerDown={() => press(i)}
               />
             ))}

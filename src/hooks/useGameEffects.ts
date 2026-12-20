@@ -1,5 +1,5 @@
 import { useCallback, useRef } from "react";
-import { useSettings } from "@/contexts/SettingsContext";
+import { useSettings } from "@/hooks/useSettings";
 
 type SoundType = "move" | "win" | "lose" | "draw" | "click" | "error" | "connect";
 

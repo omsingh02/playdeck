@@ -133,10 +133,10 @@ export function Reversi({ onBack, isOnline = false, isHost = true, sendData, las
     setGameOver(true);
     if (count[1] > count[2]) {
       setScores(s => ({ ...s, 1: s[1] + 1 }));
-      if (isOnline) { myPlayer === 1 ? playWin() : playLose(); } else playWin();
+      if (isOnline) { if (myPlayer === 1) playWin(); else playLose(); } else playWin();
     } else if (count[2] > count[1]) {
       setScores(s => ({ ...s, 2: s[2] + 1 }));
-      if (isOnline) { myPlayer === 2 ? playWin() : playLose(); } else playWin();
+      if (isOnline) { if (myPlayer === 2) playWin(); else playLose(); } else playWin();
     } else {
       setScores(s => ({ ...s, draws: s.draws + 1 }));
       playDraw();

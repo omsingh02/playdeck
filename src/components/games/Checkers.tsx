@@ -240,6 +240,11 @@ export function Checkers({ onBack, isOnline = false, isHost = true, sendData, la
     if (msg.type === "reset") {
       resetGame();
     }
+    // Intentional: handle each received message once. The handlers above are
+    // recreated every render, so listing them would replay the same message.
+    // Replaced by the transport message queue (phase 003) and a pure engine
+    // (phase 006).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastMessage]);
 
   const resetGame = () => {

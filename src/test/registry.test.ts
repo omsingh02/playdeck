@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { GAMES } from "@/lib/games";
 import { GAME_THEMES } from "@/lib/gameThemes";
-import { PREVIEW_BY_ID } from "@/components/hub/HubPreviews";
+import { PREVIEW_BY_ID } from "@/components/hub/previewRegistry";
 
 describe("game registry", () => {
   it("gives every game a theme and a hub preview", () => {

@@ -46,7 +46,7 @@ export function DotsAndBoxes({ onBack, isOnline, isHost, sendData, lastMessage }
 
   const tone = useCallback((freq: number, dur = 0.1) => {
     try {
-      const ctx = ctxRef.current ?? (ctxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)());
+      const ctx = ctxRef.current ?? (ctxRef.current = new (window.AudioContext || window.webkitAudioContext)());
       const t = ctx.currentTime;
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
@@ -55,7 +55,7 @@ export function DotsAndBoxes({ onBack, isOnline, isHost, sendData, lastMessage }
       g.gain.exponentialRampToValueAtTime(0.001, t + dur);
       osc.connect(g).connect(ctx.destination);
       osc.start(t); osc.stop(t + dur);
-    } catch {}
+    } catch { /* Audio is optional: a blocked AudioContext must not stop the game. */ }
   }, []);
 
   const placeLine = useCallback((line: Line, fromNet = false) => {
