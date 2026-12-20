@@ -39,12 +39,15 @@ export function HubTile({
         "active:translate-x-1 active:translate-y-1 active:shadow-none",
         "focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
         "animate-fade-in-up",
-        size === "lg" ? "col-span-2 row-span-2" : "col-span-1"
+        size === "lg" ? "col-span-2 md:row-span-2" : "col-span-1"
       )}
       aria-label={`${title} — ${tagline}, ${players}`}
     >
+      {/* Previews are square SVGs. The large tile only stretches to fill its two
+          grid rows from md up, where neighbours sit beside it; on the two-column
+          mobile grid there is no second row to fill, so it stays square. */}
       <div
-        className={cn("relative border-b-[3px] border-foreground", size === "lg" ? "min-h-0 flex-1" : "aspect-square")}
+        className={cn("relative border-b-[3px] border-foreground", size === "lg" ? "aspect-square md:aspect-auto md:min-h-0 md:flex-1" : "aspect-square")}
         style={{ background: `hsl(${theme.vars["--background"]})` }}
       >
         <Preview className="absolute inset-0 h-full w-full" />
