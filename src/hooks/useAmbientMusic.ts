@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import { useSettings } from "@/contexts/SettingsContext";
+import { useSettings } from "@/hooks/useSettings";
 
 export type MusicMood = "chill" | "tense" | "strategic" | "upbeat";
 
@@ -171,9 +171,9 @@ export function useAmbientMusic(active: boolean, mood: MusicMood = "chill") {
     masterGain.gain.linearRampToValueAtTime(0, ctx.currentTime + 1.5);
 
     setTimeout(() => {
-      oscillators.forEach((osc) => { try { osc.stop(); } catch {} });
-      try { lfo.stop(); } catch {}
-      try { ctx.close(); } catch {}
+      oscillators.forEach((osc) => { try { osc.stop(); } catch { /* already stopped */ } });
+      try { lfo.stop(); } catch { /* already stopped */ }
+      try { ctx.close(); } catch { /* already closed */ }
       nodesRef.current = null;
       ctxRef.current = null;
       isPlayingRef.current = false;

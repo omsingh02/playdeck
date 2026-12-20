@@ -1,7 +1,7 @@
 import { User, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getTheme, type GameThemeId } from "@/lib/gameThemes";
-import { PREVIEW_BY_ID } from "./HubPreviews";
+import { PREVIEW_BY_ID } from "./previewRegistry";
 
 interface HubTileProps {
   id: Exclude<GameThemeId, "lobby">;

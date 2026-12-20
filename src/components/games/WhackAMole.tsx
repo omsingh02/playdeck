@@ -2,6 +2,7 @@ import { useState, useCallback, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
+import { safeGetNumber, safeSet } from "@/lib/storage";
 
 interface WhackAMoleProps { onBack: () => void; }
 
@@ -19,8 +20,7 @@ export function WhackAMole({ onBack }: WhackAMoleProps) {
   const [active, setActive] = useState<Set<number>>(new Set());
   const [bonking, setBonking] = useState<Set<number>>(new Set());
   const [popups, setPopups] = useState<Popup[]>([]);
-  const [highScore, setHighScore] = useState(() =>
-    parseInt(localStorage.getItem("whackamole-highscore") || "0", 10));
+  const [highScore, setHighScore] = useState(() => safeGetNumber("whackamole-highscore"));
   const [combo, setCombo] = useState(0);
 
   const scoreRef = useRef(0);
@@ -40,7 +40,7 @@ export function WhackAMole({ onBack }: WhackAMoleProps) {
 
   const playBonk = useCallback(() => {
     try {
-      const ctx = ctxRef.current ?? (ctxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)());
+      const ctx = ctxRef.current ?? (ctxRef.current = new (window.AudioContext || window.webkitAudioContext)());
       if (ctx.state === "suspended") ctx.resume();
       const t = ctx.currentTime;
       const osc = ctx.createOscillator();
@@ -52,12 +52,12 @@ export function WhackAMole({ onBack }: WhackAMoleProps) {
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
       osc.connect(g).connect(ctx.destination);
       osc.start(t); osc.stop(t + 0.18);
-    } catch {}
+    } catch { /* Audio is optional: a blocked AudioContext must not stop the game. */ }
   }, []);
 
   const playMiss = useCallback(() => {
     try {
-      const ctx = ctxRef.current ?? (ctxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)());
+      const ctx = ctxRef.current ?? (ctxRef.current = new (window.AudioContext || window.webkitAudioContext)());
       const t = ctx.currentTime;
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
@@ -66,7 +66,7 @@ export function WhackAMole({ onBack }: WhackAMoleProps) {
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
       osc.connect(g).connect(ctx.destination);
       osc.start(t); osc.stop(t + 0.1);
-    } catch {}
+    } catch { /* Audio is optional: a blocked AudioContext must not stop the game. */ }
   }, []);
 
   const spawnLoop = useCallback(() => {
@@ -107,13 +107,13 @@ export function WhackAMole({ onBack }: WhackAMoleProps) {
       setState("gameover");
       setActive(new Set());
       const final = scoreRef.current;
-      const stored = parseInt(localStorage.getItem("whackamole-highscore") || "0", 10);
-      if (final > stored) { localStorage.setItem("whackamole-highscore", String(final)); setHighScore(final); }
+      const stored = safeGetNumber("whackamole-highscore");
+      if (final > stored) { safeSet("whackamole-highscore", String(final)); setHighScore(final); }
     }, DURATION * 1000);
     spawnRef.current = setTimeout(spawnLoop, 600);
   }, [cleanup, spawnLoop]);
 
-  useEffect(() => () => { cleanup(); if (ctxRef.current) try { ctxRef.current.close(); } catch {} }, [cleanup]);
+  useEffect(() => () => { cleanup(); if (ctxRef.current) try { ctxRef.current.close(); } catch { /* context already closed */ } }, [cleanup]);
 
   const whack = (i: number, e: React.PointerEvent) => {
     if (state !== "playing") { if (state === "idle") start(); return; }

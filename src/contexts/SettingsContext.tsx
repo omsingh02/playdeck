@@ -1,81 +1,55 @@
-import { createContext, useContext, useState, useCallback, type ReactNode } from "react";
+import { useState, useCallback, type ReactNode } from "react";
+import { safeGet, safeSet } from "@/lib/storage";
+import { SettingsContext, type Settings } from "@/hooks/useSettings";
 
-interface Settings {
-  soundEnabled: boolean;
-  hapticEnabled: boolean;
-  musicEnabled: boolean;
-}
-
-interface SettingsContextType extends Settings {
-  toggleSound: () => void;
-  toggleHaptic: () => void;
-  toggleMusic: () => void;
-}
-
+// Legacy key from the project's first name. Renaming it would reset every
+// existing player's settings, so it stays.
 const STORAGE_KEY = "party-games-settings";
 const DEFAULTS: Settings = { soundEnabled: true, hapticEnabled: true, musicEnabled: false };
 
+function pick(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
 function loadSettings(): Settings {
+  const raw = safeGet(STORAGE_KEY);
+  if (!raw) return DEFAULTS;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const { soundEnabled, hapticEnabled, musicEnabled } = JSON.parse(raw);
-      return {
-        soundEnabled: soundEnabled ?? DEFAULTS.soundEnabled,
-        hapticEnabled: hapticEnabled ?? DEFAULTS.hapticEnabled,
-        musicEnabled: musicEnabled ?? DEFAULTS.musicEnabled,
-      };
-    }
-  } catch {}
-  return DEFAULTS;
+    const saved = JSON.parse(raw) as Partial<Record<keyof Settings, unknown>> | null;
+    return {
+      soundEnabled: pick(saved?.soundEnabled, DEFAULTS.soundEnabled),
+      hapticEnabled: pick(saved?.hapticEnabled, DEFAULTS.hapticEnabled),
+      musicEnabled: pick(saved?.musicEnabled, DEFAULTS.musicEnabled),
+    };
+  } catch {
+    // Corrupt JSON: fall back to defaults; the next toggle overwrites it.
+    return DEFAULTS;
+  }
 }
 
-// setItem throws when storage is blocked or full; it runs inside a state
-// updater, so an uncaught throw would unmount the whole app.
+// Runs inside a state updater, so it must never throw (see safeSet).
 function saveSettings(s: Settings) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
-  } catch { /* settings last for this tab only */ }
+  safeSet(STORAGE_KEY, JSON.stringify(s));
 }
-
-const SettingsContext = createContext<SettingsContextType | null>(null);
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings>(loadSettings);
 
-  const toggleSound = useCallback(() => {
+  const toggle = useCallback((key: keyof Settings) => {
     setSettings((prev) => {
-      const next = { ...prev, soundEnabled: !prev.soundEnabled };
+      const next = { ...prev, [key]: !prev[key] };
       saveSettings(next);
       return next;
     });
   }, []);
 
-  const toggleHaptic = useCallback(() => {
-    setSettings((prev) => {
-      const next = { ...prev, hapticEnabled: !prev.hapticEnabled };
-      saveSettings(next);
-      return next;
-    });
-  }, []);
-
-  const toggleMusic = useCallback(() => {
-    setSettings((prev) => {
-      const next = { ...prev, musicEnabled: !prev.musicEnabled };
-      saveSettings(next);
-      return next;
-    });
-  }, []);
+  const toggleSound = useCallback(() => toggle("soundEnabled"), [toggle]);
+  const toggleHaptic = useCallback(() => toggle("hapticEnabled"), [toggle]);
+  const toggleMusic = useCallback(() => toggle("musicEnabled"), [toggle]);
 
   return (
     <SettingsContext.Provider value={{ ...settings, toggleSound, toggleHaptic, toggleMusic }}>
       {children}
     </SettingsContext.Provider>
   );
-}
-
-export function useSettings() {
-  const ctx = useContext(SettingsContext);
-  if (!ctx) throw new Error("useSettings must be used within SettingsProvider");
-  return ctx;
 }

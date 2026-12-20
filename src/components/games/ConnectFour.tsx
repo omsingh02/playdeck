@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { RotateCcw, ArrowLeft, Trophy } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
+import { cssVars } from "@/lib/css";
 
 type Player = 1 | 2 | null;
 type Board = Player[][];
@@ -56,7 +57,7 @@ function useClack() {
   const ctxRef = useRef<AudioContext | null>(null);
   return useCallback((row: number) => {
     try {
-      const ctx = ctxRef.current ?? (ctxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)());
+      const ctx = ctxRef.current ?? (ctxRef.current = new (window.AudioContext || window.webkitAudioContext)());
       if (ctx.state === "suspended") ctx.resume();
       const t = ctx.currentTime;
       // Knock
@@ -138,7 +139,7 @@ export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData,
 
   useEffect(() => {
     if (winner && winner !== prevWinner.current) {
-      setScores(s => ({ ...s, [winner]: (s as any)[winner] + 1 }));
+      setScores(s => ({ ...s, [winner]: s[winner as 1 | 2] + 1 }));
       if (isOnline) (winner === myPlayer ? playWin : playLose)();
       else playWin();
     } else if (isDraw && !prevWinner.current) {
@@ -247,10 +248,10 @@ export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData,
                             animating && "c4-drop",
                             inWin && "c4-win-pulse"
                           )}
-                          style={{
-                            ["--disc-color" as any]: color!,
-                            ["--from" as any]: animating ? `${-(row + 1) * 64}px` : "0",
-                          }}
+                          style={cssVars({
+                            "--disc-color": color!,
+                            "--from": animating ? `${-(row + 1) * 64}px` : "0",
+                          })}
                         />
                       )}
                       {cell === null && isHovering && (

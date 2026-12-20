@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Typecheck, tests, build
+    name: Typecheck, lint, tests, build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,6 +24,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx tsc -p tsconfig.app.json --noEmit
+      - run: npm run typecheck
+      - run: npm run lint
       - run: npm test
       - run: npm run build

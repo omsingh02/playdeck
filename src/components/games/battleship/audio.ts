@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import { useSettings } from "@/contexts/SettingsContext";
+import { useSettings } from "@/hooks/useSettings";
 
 /**
  * Battleship-specific synthesized SFX. Shares a single AudioContext, pre-warms
