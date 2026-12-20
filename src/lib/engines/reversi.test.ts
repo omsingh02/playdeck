@@ -41,7 +41,7 @@ const deepFreeze = <T,>(value: T): T => {
 
 function play(state: ReversiState, seat: Seat, row: number, col: number) {
   const result = applyMove(state, { seat, row, col });
-  if (!result.ok) throw new Error(`(${row},${col}) refused: ${result.reason}`);
+  if ("reason" in result) throw new Error(`(${row},${col}) refused: ${result.reason}`);
   return result.state;
 }
 
@@ -440,13 +440,13 @@ describe("reversi engine: random games agree with an independent oracle", () => 
         if (!legal.some(([r, c]) => r === r0 && c === c0)) {
           const refused = applyMove(state, { seat, row: r0, col: c0 });
           expect(refused.ok).toBe(false);
-          if (!refused.ok) expect(refused.reason).toBe(state.board[r0][c0] === null ? "illegal_move" : "occupied");
+          if ("reason" in refused) expect(refused.reason).toBe(state.board[r0][c0] === null ? "illegal_move" : "occupied");
         }
 
         const [row, col] = legal[Math.floor(rand() * legal.length)];
         const expectedFlips = oracleFlips(state.board, row, col, seat);
         const result = applyMove(state, { seat, row, col });
-        if (!result.ok) throw new Error(`game ${game}: oracle-legal (${row},${col}) refused: ${result.reason}`);
+        if ("reason" in result) throw new Error(`game ${game}: oracle-legal (${row},${col}) refused: ${result.reason}`);
         const next = result.state;
         moves++;
 

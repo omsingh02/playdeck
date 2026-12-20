@@ -28,7 +28,7 @@ export type Rejection =
   | "not_your_turn"
   /** The cell or column does not exist. */
   | "out_of_range"
-  /** The cell already holds a mark. */
+  /** The cell already holds a mark, or the line is already drawn. */
   | "occupied"
   /** The column has no room left. */
   | "column_full"
