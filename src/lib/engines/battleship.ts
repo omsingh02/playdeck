@@ -196,8 +196,8 @@ type Move =
   | { kind: "answer"; seat: Seat; row: number; col: number; result: ShotResult; ship: SunkClaim | null }
   | { kind: "reveal"; seat: Seat; fleet: Placement[]; salt: string };
 
-const COMMIT_PATTERN = /^[0-9a-f]{64}$/;
-const SALT_PATTERN = /^[0-9a-f]{16,64}$/;
+export const COMMIT_PATTERN = /^[0-9a-f]{64}$/;
+export const SALT_PATTERN = /^[0-9a-f]{16,64}$/;
 
 function parseCells(raw: unknown): Cell[] | null {
   if (!Array.isArray(raw) || raw.length > Math.max(...FLEET.map((s) => s.size))) return null;
