@@ -3,7 +3,9 @@ import {
   PROTOCOL_VERSION,
   isEnvelope,
   isForeignVersionHello,
+  isForeignVersionReject,
   makeEnvelope,
+  protocolVersionFor,
   type Envelope,
   type RejectReason,
 } from "./protocol";
@@ -131,5 +133,74 @@ describe("foreign protocol versions", () => {
     expect(isForeignVersionHello({ t: "hello" })).toBe(false);
     expect(isForeignVersionHello(null)).toBe(false);
     expect(isForeignVersionHello("hello")).toBe(false);
+  });
+});
+
+describe("per-game protocol version", () => {
+  it("speaks version 1 unless a game says otherwise", () => {
+    for (const game of ["tictactoe", "connectfour", "reversi", "dotsandboxes", "checkers", "unknown", undefined]) {
+      expect(protocolVersionFor(game), String(game)).toBe(PROTOCOL_VERSION);
+    }
+  });
+
+  it("speaks version 2 for Battleship, whose answers and fleet commitments replaced the old ready message", () => {
+    expect(protocolVersionFor("battleship")).toBe(2);
+  });
+
+  it("does not treat names from Object.prototype as games with their own version", () => {
+    for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+      expect(protocolVersionFor(name), name).toBe(PROTOCOL_VERSION);
+    }
+  });
+
+  it("accepts an envelope only in the version asked for", () => {
+    const v2 = { v: 2, seq: 3, t: "ping" };
+    expect(isEnvelope(v2, 2)).toBe(true);
+    expect(isEnvelope(v2)).toBe(false);
+    expect(isEnvelope(valid.ping, 2)).toBe(false);
+    expect(isEnvelope(valid.ping, 1)).toBe(true);
+  });
+
+  it("stamps the version it is given and keeps the ack", () => {
+    const e = makeEnvelope(4, { t: "data", data: 1 }, 2, 2);
+    expect(e).toEqual({ v: 2, seq: 4, t: "data", data: 1, ack: 2 });
+    expect(makeEnvelope(4, { t: "ping" }).v).toBe(PROTOCOL_VERSION);
+  });
+
+  it("spots a hello from another version, whichever version is expected", () => {
+    const hello = { v: 1, seq: 0, t: "hello", game: "battleship", session: "s" };
+    expect(isForeignVersionHello(hello, 2)).toBe(true);
+    expect(isForeignVersionHello(hello, 1)).toBe(false);
+    expect(isForeignVersionHello({ ...hello, v: 2 }, 2)).toBe(false);
+    expect(isForeignVersionHello({ ...hello, v: 2 })).toBe(true);
+  });
+
+  describe("a refusal written in the other side's version", () => {
+    const reject = { v: 1, seq: 0, t: "reject", reason: "version_mismatch" };
+
+    it("is recognised when it names a version problem in another version", () => {
+      expect(isForeignVersionReject(reject, 2)).toBe(true);
+      expect(isForeignVersionReject({ ...reject, v: 3 })).toBe(true);
+      expect(isForeignVersionReject({ ...reject, v: 0 }, 1)).toBe(true);
+    });
+
+    it("is not recognised in the version we speak: that is an ordinary envelope", () => {
+      expect(isForeignVersionReject(reject, 1)).toBe(false);
+      expect(isForeignVersionReject({ ...reject, v: 2 }, 2)).toBe(false);
+    });
+
+    it("is only for version_mismatch: other reasons from another version are not ours to read", () => {
+      for (const reason of ["room_full", "other_game", "because", undefined, 7]) {
+        expect(isForeignVersionReject({ ...reject, reason }, 2), String(reason)).toBe(false);
+      }
+    });
+
+    it("needs a numeric version and the reject type", () => {
+      expect(isForeignVersionReject({ ...reject, v: "1" }, 2)).toBe(false);
+      expect(isForeignVersionReject({ t: "reject", reason: "version_mismatch" }, 2)).toBe(false);
+      expect(isForeignVersionReject({ ...reject, t: "hello" }, 2)).toBe(false);
+      expect(isForeignVersionReject(null, 2)).toBe(false);
+      expect(isForeignVersionReject("reject", 2)).toBe(false);
+    });
   });
 });
