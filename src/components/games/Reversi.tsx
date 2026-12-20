@@ -1,211 +1,71 @@
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useCallback, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { RotateCcw, Home, Trophy } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
+import { useDuoSession, type MoveEvent } from "@/hooks/useDuoSession";
+import { RematchBanner } from "@/components/RematchBanner";
 import { toast } from "@/hooks/use-toast";
-
-type Player = 1 | 2;
-type Cell = Player | null;
-type Board = Cell[][];
-
-const SIZE = 8;
-const DIRECTIONS = [
-  [-1, -1], [-1, 0], [-1, 1],
-  [0, -1],           [0, 1],
-  [1, -1],  [1, 0],  [1, 1],
-];
-
-interface GameMessage {
-  type: "move" | "reset" | "start";
-  row?: number;
-  col?: number;
-  player?: Player;
-}
+import { SIZE, legalMoves, reversi, type ReversiState, type ReversiTally } from "@/lib/engines/reversi";
 
 interface ReversiProps {
   onBack: () => void;
   isOnline?: boolean;
   isHost?: boolean;
-  sendData?: <T>(data: T) => void;
-  lastMessage?: unknown;
+  sendData?: (data: unknown) => void;
+  /** `usePeer().attach`: the other player's moves and rematch messages. */
+  attach?: (handler: (data: unknown) => void) => () => void;
 }
 
-function createInitialBoard(): Board {
-  const board: Board = Array(SIZE).fill(null).map(() => Array(SIZE).fill(null));
-  board[3][3] = 2;
-  board[3][4] = 1;
-  board[4][3] = 1;
-  board[4][4] = 2;
-  return board;
-}
-
-function getFlippedDiscs(board: Board, row: number, col: number, player: Player): [number, number][] {
-  if (board[row][col] !== null) return [];
-  const opponent: Player = player === 1 ? 2 : 1;
-  const allFlipped: [number, number][] = [];
-
-  for (const [dr, dc] of DIRECTIONS) {
-    const flipped: [number, number][] = [];
-    let r = row + dr;
-    let c = col + dc;
-    while (r >= 0 && r < SIZE && c >= 0 && c < SIZE && board[r][c] === opponent) {
-      flipped.push([r, c]);
-      r += dr;
-      c += dc;
-    }
-    if (flipped.length > 0 && r >= 0 && r < SIZE && c >= 0 && c < SIZE && board[r][c] === player) {
-      allFlipped.push(...flipped);
-    }
-  }
-  return allFlipped;
-}
-
-function getValidMoves(board: Board, player: Player): [number, number][] {
-  const moves: [number, number][] = [];
-  for (let r = 0; r < SIZE; r++) {
-    for (let c = 0; c < SIZE; c++) {
-      if (getFlippedDiscs(board, r, c, player).length > 0) {
-        moves.push([r, c]);
-      }
-    }
-  }
-  return moves;
-}
-
-function countDiscs(board: Board): { 1: number; 2: number } {
-  let p1 = 0, p2 = 0;
-  for (const row of board) {
-    for (const cell of row) {
-      if (cell === 1) p1++;
-      else if (cell === 2) p2++;
-    }
-  }
-  return { 1: p1, 2: p2 };
-}
-
-export function Reversi({ onBack, isOnline = false, isHost = true, sendData, lastMessage }: ReversiProps) {
-  const [board, setBoard] = useState<Board>(createInitialBoard);
-  const [currentPlayer, setCurrentPlayer] = useState<Player>(1);
-  const [gameOver, setGameOver] = useState(false);
-  const [lastFlipped, setLastFlipped] = useState<Set<string>>(new Set());
-  const [scores, setScores] = useState({ 1: 0, 2: 0, draws: 0 });
+export function Reversi({ onBack, isOnline = false, isHost = true, sendData, attach }: ReversiProps) {
   const { playMove, playWin, playLose, playDraw, playClick } = useGameEffects();
   useAmbientMusic(true, "strategic");
-  const boardRef = useRef(board);
-  const currentPlayerRef = useRef(currentPlayer);
-  const gameOverRef = useRef(gameOver);
-  boardRef.current = board;
-  currentPlayerRef.current = currentPlayer;
-  gameOverRef.current = gameOver;
 
-  const myPlayer: Player = isOnline ? (isHost ? 1 : 2) : currentPlayer;
-  const isMyTurn = !isOnline || currentPlayer === myPlayer;
+  // Sound and the "skipped" notice only. The rules, including who has to pass, live in the engine.
+  const onMove = useCallback(
+    ({ state, mySeat }: MoveEvent<ReversiState>) => {
+      playMove();
+      if (state.passed !== null) {
+        toast({ title: `Player ${state.passed} has no moves — skipped!`, duration: 2000 });
+      }
+      const { outcome } = state;
+      if (outcome.kind === "win") {
+        const jingle = mySeat === null || outcome.seat === mySeat ? playWin : playLose;
+        jingle();
+      } else if (outcome.kind === "draw") {
+        playDraw();
+      }
+    },
+    [playMove, playWin, playLose, playDraw],
+  );
 
-  const discCount = countDiscs(board);
-  const validMoves = gameOver ? [] : getValidMoves(board, currentPlayer);
-
-  const applyMove = useCallback((b: Board, row: number, col: number, player: Player) => {
-    const flipped = getFlippedDiscs(b, row, col, player);
-    if (flipped.length === 0) return null;
-    const newBoard = b.map(r => [...r]);
-    newBoard[row][col] = player;
-    for (const [fr, fc] of flipped) {
-      newBoard[fr][fc] = player;
-    }
-    return { newBoard, flipped };
-  }, []);
-
-  const checkGameEnd = useCallback((b: Board, nextPlayer: Player): { ended: boolean; skipped: boolean; actualNext: Player } => {
-    const nextMoves = getValidMoves(b, nextPlayer);
-    if (nextMoves.length > 0) return { ended: false, skipped: false, actualNext: nextPlayer };
-
-    const otherPlayer: Player = nextPlayer === 1 ? 2 : 1;
-    const otherMoves = getValidMoves(b, otherPlayer);
-    if (otherMoves.length > 0) return { ended: false, skipped: true, actualNext: otherPlayer };
-
-    return { ended: true, skipped: false, actualNext: nextPlayer };
-  }, []);
-
-  const finalizeGame = useCallback((b: Board) => {
-    const count = countDiscs(b);
-    setGameOver(true);
-    if (count[1] > count[2]) {
-      setScores(s => ({ ...s, 1: s[1] + 1 }));
-      if (isOnline) { if (myPlayer === 1) playWin(); else playLose(); } else playWin();
-    } else if (count[2] > count[1]) {
-      setScores(s => ({ ...s, 2: s[2] + 1 }));
-      if (isOnline) { if (myPlayer === 2) playWin(); else playLose(); } else playWin();
-    } else {
-      setScores(s => ({ ...s, draws: s.draws + 1 }));
-      playDraw();
-    }
-  }, [isOnline, myPlayer, playWin, playLose, playDraw]);
-
-  const processMove = useCallback((row: number, col: number, player: Player, fromNetwork = false) => {
-    const b = boardRef.current;
-    const result = applyMove(b, row, col, player);
-    if (!result) return;
-
-    const { newBoard, flipped } = result;
-    setBoard(newBoard);
-    setLastFlipped(new Set(flipped.map(([r, c]) => `${r},${c}`)));
-    boardRef.current = newBoard;
-    playMove();
-
-    if (!fromNetwork && isOnline && sendData) {
-      sendData({ type: "move", row, col, player });
-    }
-
-    const nextPlayer: Player = player === 1 ? 2 : 1;
-    const { ended, skipped, actualNext } = checkGameEnd(newBoard, nextPlayer);
-
-    if (ended) {
-      finalizeGame(newBoard);
-    } else if (skipped) {
-      toast({ title: `Player ${nextPlayer} has no moves — skipped!`, duration: 2000 });
-      setCurrentPlayer(actualNext);
-      currentPlayerRef.current = actualNext;
-    } else {
-      setCurrentPlayer(actualNext);
-      currentPlayerRef.current = actualNext;
-    }
-  }, [applyMove, checkGameEnd, finalizeGame, isOnline, sendData, playMove]);
-
-  // Handle network messages
-  useEffect(() => {
-    if (!isOnline || !lastMessage) return;
-    const msg = lastMessage as GameMessage;
-    if (msg.type === "move" && msg.row !== undefined && msg.col !== undefined && msg.player) {
-      processMove(msg.row, msg.col, msg.player, true);
-    } else if (msg.type === "reset") {
-      setBoard(createInitialBoard());
-      setCurrentPlayer(1);
-      setGameOver(false);
-      setLastFlipped(new Set());
-    }
-  }, [lastMessage, isOnline, processMove]);
-
-  const handleCellClick = (row: number, col: number) => {
-    if (gameOver || (isOnline && !isMyTurn)) return;
-    if (!validMoves.some(([r, c]) => r === row && c === col)) return;
-    processMove(row, col, currentPlayer);
-  };
-
-  const resetGame = () => {
-    playClick();
-    setBoard(createInitialBoard());
-    setCurrentPlayer(1);
-    setGameOver(false);
-    setLastFlipped(new Set());
-    if (isOnline && sendData) sendData({ type: "reset" });
-  };
+  const session = useDuoSession<ReversiState, ReversiTally>({ engine: reversi, isOnline, isHost, sendData, attach, onMove });
+  const { state, play } = session;
+  const board = state.board;
+  const currentPlayer = state.turn;
+  const discCount = state.discs;
+  const scores = session.scores;
+  const gameOver = state.outcome.kind !== "playing";
+  const winner = state.outcome.kind === "win" ? state.outcome.seat : null;
+  const myPlayer = session.mySeat ?? currentPlayer;
+  const isMyTurn = session.mySeat === null || state.turn === session.mySeat;
+  const lastFlipped = useMemo(() => new Set(state.flipped), [state.flipped]);
+  const validMoves = useMemo(() => (gameOver ? [] : legalMoves(board, currentPlayer)), [gameOver, board, currentPlayer]);
 
   const isValidMove = (row: number, col: number) =>
     !gameOver && isMyTurn && validMoves.some(([r, c]) => r === row && c === col);
 
-  const winner = gameOver ? (discCount[1] > discCount[2] ? 1 : discCount[2] > discCount[1] ? 2 : null) : null;
+  const handleCellClick = (row: number, col: number) => {
+    if (!isValidMove(row, col)) return;
+    play({ row, col });
+  };
+
+  // On one device this starts the next round at once. Online it asks the other player.
+  const resetGame = () => {
+    playClick();
+    session.requestRematch();
+  };
 
   return (
     <div className="min-h-screen bg-hero-gradient bg-dot-grid flex flex-col">
@@ -343,12 +203,22 @@ export function Reversi({ onBack, isOnline = false, isHost = true, sendData, las
         </div>
       </div>
 
-      {/* Play Again */}
-      {gameOver && (
-        <div className="p-6 animate-slide-up">
-          <Button onClick={resetGame} className="w-full" size="lg">
-            Play Again
-          </Button>
+      {/* Rematch + play again */}
+      {(gameOver || (isOnline && session.rematch !== "none")) && (
+        <div className="p-6 flex flex-col gap-3 animate-slide-up">
+          {isOnline && (
+            <RematchBanner
+              rematch={session.rematch}
+              onAccept={session.requestRematch}
+              onDecline={session.declineRematch}
+              onDismiss={session.dismissRematch}
+            />
+          )}
+          {gameOver && session.rematch === "none" && (
+            <Button onClick={resetGame} className="w-full" size="lg">
+              {isOnline ? "Ask for a rematch" : "Play Again"}
+            </Button>
+          )}
         </div>
       )}
     </div>
