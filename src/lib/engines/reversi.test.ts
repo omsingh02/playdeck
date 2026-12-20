@@ -258,6 +258,17 @@ describe("reversi engine: refusing moves", () => {
     });
   }
 
+  // A coordinate of the wrong type is a malformed message, not a move to a bad square.
+  const wrongType: [string, unknown, unknown][] = [
+    ["string row", "2", 3], ["string col", 2, "3"], ["null row", null, 3], ["undefined col", 2, undefined],
+    ["boolean row", true, 3], ["array col", 2, [3]], ["object row", { valueOf: () => 2 }, 3], ["bigint col", 2, BigInt(3)],
+  ];
+  for (const [label, row, col] of wrongType) {
+    it(`calls a ${label} an invalid move, not an out-of-range one`, () => {
+      expect(applyMove(s, { seat: 1, row, col })).toEqual({ ok: false, reason: "invalid_move" });
+    });
+  }
+
   it("refuses the seat that is not on turn, even for a move that is legal for the other seat", () => {
     expect(applyMove(s, { seat: 2, row: 2, col: 4 })).toEqual({ ok: false, reason: "not_your_turn" });
     // (2,3) is legal for seat 1 only.
