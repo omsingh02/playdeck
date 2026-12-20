@@ -2,6 +2,8 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ticTacToe, type TttState } from "@/lib/engines/tictactoe";
+import { dotsAndBoxes, lineKey, type DotsLine, type DotsState, type DotsTally } from "@/lib/engines/dotsandboxes";
+import type { Seat } from "@/lib/engines/types";
 import { firstSeatOfRound, useDuoSession, type MoveEvent } from "./useDuoSession";
 
 type Who = "host" | "guest";
@@ -436,5 +438,190 @@ describe("useDuoSession: onMove", () => {
     const pair = makePair({ onMove: { host: (e) => events.push(e) } });
     hostWinsRound(pair);
     expect(events.at(-1)?.state.outcome).toMatchObject({ kind: "win", seat: 1, line: [0, 1, 2] });
+  });
+});
+
+// A backlog can land in one go: a reconnect replays the outbox, and the browser may hand several
+// data-channel messages to the page before React renders. Each message has to see the board the
+// one before it left behind, exactly as if they had come one at a time.
+describe("useDuoSession: a burst of messages in one render", () => {
+  /**
+   * Dots & Boxes is the engine here because a player who closes a box keeps the turn, so one seat
+   * can have a long run of legal lines. Tic Tac Toe cannot give a run longer than one.
+   */
+  const ALL_LINES: DotsLine[] = [
+    ...Array.from({ length: 5 }, (_, row) => Array.from({ length: 4 }, (_, col): DotsLine => ({ type: "h", row, col }))).flat(),
+    ...Array.from({ length: 4 }, (_, row) => Array.from({ length: 5 }, (_, col): DotsLine => ({ type: "v", row, col }))).flat(),
+  ];
+
+  interface Step extends DotsLine {
+    seat: Seat;
+  }
+
+  function seeded(seed: number) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function randomGame(seed: number): { steps: Step[]; final: DotsState } {
+    const rand = seeded(seed);
+    let state = dotsAndBoxes.initialState(1);
+    const steps: Step[] = [];
+    while (state.outcome.kind === "playing") {
+      const open = ALL_LINES.filter((line) => !(lineKey(line) in state.lines));
+      const line = open[Math.floor(rand() * open.length)];
+      const seat = state.turn;
+      const result = dotsAndBoxes.applyMove(state, { seat, ...line });
+      if ("reason" in result) throw new Error(`engine refused its own line ${lineKey(line)}: ${result.reason}`);
+      steps.push({ seat, ...line });
+      state = result.state;
+    }
+    return { steps, final: state };
+  }
+
+  interface Run {
+    seat: Seat;
+    steps: Step[];
+  }
+
+  /** The game as stretches of one seat in a row: more than one line only after a box was closed. */
+  const runsOf = (steps: Step[]): Run[] =>
+    steps.reduce<Run[]>((runs, step) => {
+      const last = runs[runs.length - 1];
+      if (last && last.seat === step.seat) last.steps.push(step);
+      else runs.push({ seat: step.seat, steps: [step] });
+      return runs;
+    }, []);
+
+  const longestGuestRun = (steps: Step[]) =>
+    Math.max(0, ...runsOf(steps).filter((run) => run.seat === 2).map((run) => run.steps.length));
+
+  function gameWithGuestRun(atLeast: number) {
+    for (let seed = 1; seed < 4000; seed++) {
+      const game = randomGame(seed);
+      if (longestGuestRun(game.steps) >= atLeast) return game;
+    }
+    throw new Error(`no game has a run of ${atLeast}`);
+  }
+
+  const fields = ({ type, row, col }: DotsLine) => ({ type, row, col });
+  const message = (line: DotsLine, round = 0) => ({ type: "move", round, move: fields(line) });
+
+  /** The host's board. The guest's messages are handed over by the test, one or many per render. */
+  function hostBoard() {
+    let handler: Handler | undefined;
+    const sent: unknown[] = [];
+    const onMove = vi.fn();
+    // Created once, like the functions usePeer hands out.
+    const sendData = (data: unknown) => {
+      sent.push(data);
+    };
+    const attach = (next: Handler) => {
+      handler = next;
+      return () => {
+        if (handler === next) handler = undefined;
+      };
+    };
+    const hook = renderHook(() =>
+      useDuoSession<DotsState, DotsTally>({ engine: dotsAndBoxes, isOnline: true, isHost: true, sendData, attach, onMove }),
+    );
+    return {
+      hook,
+      sent,
+      onMove,
+      play: (line: DotsLine) => act(() => void hook.result.current.play(fields(line))),
+      /** One message per render. */
+      one: (data: unknown) => act(() => handler?.(data)),
+      /** Many messages inside one render, so no state update has been flushed between them. */
+      burst: (messages: unknown[]) =>
+        act(() => {
+          messages.forEach((data) => handler?.(data));
+        }),
+    };
+  }
+
+  /** Plays a whole game as the host, delivering each of the guest's runs the way `deliver` says. */
+  function replay(steps: Step[], deliver: (board: ReturnType<typeof hostBoard>, run: Run) => void) {
+    const board = hostBoard();
+    for (const run of runsOf(steps)) {
+      if (run.seat === 1) run.steps.forEach((step) => board.play(step));
+      else deliver(board, run);
+    }
+    return board;
+  }
+
+  it("lets one line through when twenty arrive from a player who had one turn", () => {
+    const { hook, burst, onMove } = hostBoard();
+    act(() => void hook.result.current.play({ type: "h", row: 0, col: 0 }));
+    onMove.mockClear();
+
+    // None of these closes a box, so the guest's turn ends with the first.
+    const lines = ALL_LINES.filter((line) => lineKey(line) !== "h-0-0").slice(0, 20);
+    expect(lines).toHaveLength(20);
+    burst(lines.map((line) => message(line)));
+
+    const { state } = hook.result.current;
+    expect(Object.keys(state.lines).sort()).toEqual(["h-0-0", lineKey(lines[0])].sort());
+    expect(state.turn).toBe(1);
+    expect(onMove).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies a run of box-closing lines delivered in one render, like one at a time", () => {
+    const game = gameWithGuestRun(3);
+
+    const together = replay(game.steps, (board, run) => board.burst(run.steps.map((step) => message(step))));
+    const apart = replay(game.steps, (board, run) => run.steps.forEach((step) => board.one(message(step))));
+
+    expect(together.hook.result.current.state).toEqual(game.final);
+    expect(apart.hook.result.current.state).toEqual(game.final);
+    expect(together.hook.result.current.scores).toEqual(apart.hook.result.current.scores);
+    expect(together.onMove).toHaveBeenCalledTimes(game.steps.length);
+    expect(apart.onMove).toHaveBeenCalledTimes(game.steps.length);
+  });
+
+  it("ends up in the same place when every line in the burst arrives twice", () => {
+    const game = gameWithGuestRun(3);
+    const board = replay(game.steps, (b, run) => b.burst(run.steps.flatMap((step) => [message(step), message(step)])));
+
+    expect(board.hook.result.current.state).toEqual(game.final);
+    expect(board.onMove).toHaveBeenCalledTimes(game.steps.length);
+  });
+
+  it("ignores what follows the last line of the game, even in the same burst", () => {
+    // Find a game the guest finishes, so the closing run is a burst we can pad.
+    let game: { steps: Step[]; final: DotsState } | undefined;
+    for (let seed = 1; seed < 4000 && !game; seed++) {
+      const candidate = randomGame(seed);
+      if (candidate.steps[candidate.steps.length - 1].seat === 2) game = candidate;
+    }
+    if (!game) throw new Error("no game ends on a guest line");
+    const done = game;
+
+    const board = replay(done.steps, (b, run) => {
+      const isLast = run.steps[run.steps.length - 1] === done.steps[done.steps.length - 1];
+      const extra = isLast ? [message(done.steps[0]), message({ type: "h", row: 0, col: 1 }), { type: "move", round: 0 }] : [];
+      b.burst([...run.steps.map((step) => message(step)), ...extra]);
+    });
+
+    expect(board.hook.result.current.state).toEqual(done.final);
+    expect(board.onMove).toHaveBeenCalledTimes(done.steps.length);
+    expect(board.hook.result.current.scores[done.final.outcome.kind === "win" ? done.final.outcome.seat : "draws"]).toBe(1);
+  });
+
+  it("drops a whole burst that is addressed to another round", () => {
+    const { hook, burst, onMove } = hostBoard();
+    act(() => void hook.result.current.play({ type: "h", row: 0, col: 0 }));
+    onMove.mockClear();
+
+    burst([message({ type: "h", row: 0, col: 1 }, 5), message({ type: "h", row: 0, col: 2 }, 5), message({ type: "h", row: 0, col: 3 }, -1)]);
+
+    expect(Object.keys(hook.result.current.state.lines)).toEqual(["h-0-0"]);
+    expect(onMove).not.toHaveBeenCalled();
   });
 });
