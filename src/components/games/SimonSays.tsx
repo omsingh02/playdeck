@@ -1,6 +1,7 @@
-import { useState, useCallback, useRef, useEffect } from "react";
+import { useState, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
+import { useFeedback } from "@/lib/feedback/useFeedback";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
 import { safeGetNumber, safeSet } from "@/lib/storage";
 import { cssVars } from "@/lib/css";
@@ -25,12 +26,12 @@ export function SimonSays({ onBack }: SimonSaysProps) {
   const [score, setScore] = useState(0);
   const [highScore, setHighScore] = useState(() => safeGetNumber("simon-highscore"));
   const [strict, setStrict] = useState(false);
-  const ctxRef = useRef<AudioContext | null>(null);
+  const { audio, vibrate } = useFeedback();
 
   const tone = useCallback((freq: number, dur = 0.32, fail = false) => {
     try {
-      const ctx = ctxRef.current ?? (ctxRef.current = new (window.AudioContext || window.webkitAudioContext)());
-      if (ctx.state === "suspended") ctx.resume();
+      const ctx = audio();
+      if (!ctx) return;
       const t = ctx.currentTime;
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
@@ -53,7 +54,7 @@ export function SimonSays({ onBack }: SimonSaysProps) {
       osc.start(t); osc2.start(t);
       osc.stop(t + dur + 0.05); osc2.stop(t + dur + 0.05);
     } catch { /* noop */ }
-  }, []);
+  }, [audio]);
 
   const flash = useCallback((i: number, dur = 380) => new Promise<void>((res) => {
     setActive(i); tone(PADS[i].freq, dur / 1000);
@@ -80,10 +81,10 @@ export function SimonSays({ onBack }: SimonSaysProps) {
     if (i !== sequence[playerIdx]) {
       tone(110, 0.7, true);
       setState("gameover");
-      if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
+      vibrate([100, 50, 100]);
       return;
     }
-    if (navigator.vibrate) navigator.vibrate(8);
+    vibrate(8);
     const ni = playerIdx + 1;
     if (ni >= sequence.length) {
       const newScore = sequence.length;
@@ -97,9 +98,7 @@ export function SimonSays({ onBack }: SimonSaysProps) {
         setSequence(next); showSequence(next);
       }, 700);
     } else setPlayerIdx(ni);
-  }, [state, sequence, playerIdx, flash, tone, highScore, showSequence]);
-
-  useEffect(() => () => { if (ctxRef.current) try { ctxRef.current.close(); } catch { /* context already closed */ } }, []);
+  }, [state, sequence, playerIdx, flash, tone, vibrate, highScore, showSequence]);
 
   // Quadrant paths
   const quad = (i: number) => {

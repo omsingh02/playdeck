@@ -1,5 +1,5 @@
-import { useCallback, useRef } from "react";
-import { useSettings } from "@/hooks/useSettings";
+import { useCallback } from "react";
+import { useFeedback } from "@/lib/feedback/useFeedback";
 
 type SoundType = "move" | "win" | "lose" | "draw" | "click" | "error" | "connect";
 
@@ -73,28 +73,14 @@ const HAPTIC_PATTERNS: Record<SoundType, number | number[]> = {
 };
 
 export function useGameEffects(): UseGameEffectsReturn {
-  const { soundEnabled, hapticEnabled } = useSettings();
-  const audioContextRef = useRef<AudioContext | null>(null);
-
-  // Get or create AudioContext (lazy initialization)
-  const getAudioContext = useCallback(() => {
-    if (!audioContextRef.current) {
-      audioContextRef.current = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
-    }
-    
-    // Resume if suspended (required for autoplay policies)
-    if (audioContextRef.current.state === "suspended") {
-      audioContextRef.current.resume();
-    }
-    
-    return audioContextRef.current;
-  }, []);
+  // Sound and Haptics settings are enforced inside useFeedback.
+  const { audio, vibrate } = useFeedback();
 
   // Play synthesized sound
   const playSound = useCallback((type: SoundType) => {
-    if (!soundEnabled) return;
     try {
-      const ctx = getAudioContext();
+      const ctx = audio();
+      if (!ctx) return;
       const config = SOUND_CONFIGS[type];
       
       let startTime = ctx.currentTime;
@@ -125,19 +111,7 @@ export function useGameEffects(): UseGameEffectsReturn {
       // Silently fail if audio isn't available
       console.warn("Audio playback failed:", e);
     }
-  }, [getAudioContext, soundEnabled]);
-
-  // Trigger haptic feedback
-  const vibrate = useCallback((pattern: number | number[]) => {
-    if (!hapticEnabled) return;
-    try {
-      if ("vibrate" in navigator) {
-        navigator.vibrate(pattern);
-      }
-    } catch (e) {
-      // Silently fail if vibration isn't available
-    }
-  }, [hapticEnabled]);
+  }, [audio]);
 
   // Combined sound + haptic helpers
   const playMove = useCallback(() => {

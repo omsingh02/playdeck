@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { RotateCcw, ArrowLeft, Trophy } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
+import { useFeedback } from "@/lib/feedback/useFeedback";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
 import { cssVars } from "@/lib/css";
 
@@ -54,11 +55,11 @@ function checkWin(b: Board, row: number, col: number, p: Player): [number, numbe
 
 // Solid plastic-clack via WebAudio
 function useClack() {
-  const ctxRef = useRef<AudioContext | null>(null);
+  const { audio } = useFeedback();
   return useCallback((row: number) => {
     try {
-      const ctx = ctxRef.current ?? (ctxRef.current = new (window.AudioContext || window.webkitAudioContext)());
-      if (ctx.state === "suspended") ctx.resume();
+      const ctx = audio();
+      if (!ctx) return;
       const t = ctx.currentTime;
       // Knock
       const osc = ctx.createOscillator();
@@ -79,7 +80,7 @@ function useClack() {
       const ng = ctx.createGain(); ng.gain.value = 0.12;
       src.connect(ng).connect(ctx.destination); src.start(t);
     } catch { /* noop */ }
-  }, []);
+  }, [audio]);
 }
 
 export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData, lastMessage }: ConnectFourProps) {

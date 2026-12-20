@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { Copy, Check, Loader2, Wifi, WifiOff, ArrowLeft, Share2, AlertCircle } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
+import { useFeedback } from "@/lib/feedback/useFeedback";
 
 type ConnectionStatus = "disconnected" | "connecting" | "hosting" | "connected" | "reconnecting";
 
@@ -23,9 +24,6 @@ interface GameLobbyProps {
 
 // Matches the host alphabet in usePeer — excludes confusing 0/O/1/I.
 const CODE_ALPHABET = /[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]/g;
-const haptic = (ms: number | number[] = 8) => {
-  try { navigator.vibrate?.(ms); } catch { /* noop */ }
-};
 
 export function GameLobby({
   gameName,
@@ -44,6 +42,7 @@ export function GameLobby({
   const [copied, setCopied] = useState(false);
   const [mode, setMode] = useState<"select" | "host" | "join">("select");
   const prevStatusRef = useRef<ConnectionStatus>(status);
+  const { vibrate: haptic } = useFeedback();
 
   // Detect silent failures: when a connect/host attempt drops back to disconnected,
   // surface a toast and return to the select screen.
@@ -67,7 +66,7 @@ export function GameLobby({
       setMode("select");
     }
     if (prev !== "connected" && status === "connected") haptic([12, 40, 12]);
-  }, [status, mode]);
+  }, [status, mode, haptic]);
 
   const handleHost = () => {
     haptic(6);
