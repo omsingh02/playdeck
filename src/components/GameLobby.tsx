@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ConnectionNotice } from "@/components/ConnectionNotice";
 import { cn } from "@/lib/utils";
 import { Copy, Check, Loader2, Wifi, WifiOff, ArrowLeft, Share2, AlertCircle } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
+import type { ConnectionStatus } from "@/hooks/usePeer";
 import { useFeedback } from "@/lib/feedback/useFeedback";
-
-type ConnectionStatus = "disconnected" | "connecting" | "hosting" | "connected" | "reconnecting";
+import type { ConnectionError } from "@/lib/net/errors";
+import { normalizeRoomCode } from "@/lib/net/roomCode";
 
 interface GameLobbyProps {
   gameName: string;
@@ -15,15 +17,14 @@ interface GameLobbyProps {
   onLocalPlay: () => void;
   peerId: string | null;
   status: ConnectionStatus;
+  /** Why the last attempt failed, until the next attempt or a disconnect. */
+  lastError: ConnectionError | null;
   isHost: boolean;
   hostGame: () => void;
-  joinGame: (hostId: string) => void;
-  sendData: <T>(data: T) => void;
+  joinGame: (code: string) => void;
+  sendData: (data: unknown) => void;
   disconnect: () => void;
 }
-
-// Matches the host alphabet in usePeer — excludes confusing 0/O/1/I.
-const CODE_ALPHABET = /[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]/g;
 
 export function GameLobby({
   gameName,
@@ -32,6 +33,7 @@ export function GameLobby({
   onLocalPlay,
   peerId,
   status,
+  lastError,
   isHost,
   hostGame,
   joinGame,
@@ -44,38 +46,24 @@ export function GameLobby({
   const prevStatusRef = useRef<ConnectionStatus>(status);
   const { vibrate: haptic } = useFeedback();
 
-  // Detect silent failures: when a connect/host attempt drops back to disconnected,
-  // surface a toast and return to the select screen.
   useEffect(() => {
     const prev = prevStatusRef.current;
     prevStatusRef.current = status;
-    if (prev === "connecting" && status === "disconnected") {
-      if (mode === "host") {
-        toast({
-          title: "Couldn't create room",
-          description: "Check your connection and try again.",
-          variant: "destructive",
-        });
-      } else if (mode === "join") {
-        toast({
-          title: "Couldn't join game",
-          description: "Double-check the code, or ask the host to retry.",
-          variant: "destructive",
-        });
-      }
-      setMode("select");
-    }
     if (prev !== "connected" && status === "connected") haptic([12, 40, 12]);
-  }, [status, mode, haptic]);
+  }, [status, haptic]);
+
+  // Drops any half-open connection first, so the error is cleared and the
+  // matchmaking server is not left holding a room nobody will play in.
+  const playHere = () => {
+    disconnect();
+    onLocalPlay();
+  };
 
   const handleHost = () => {
     haptic(6);
     setMode("host");
     hostGame();
   };
-
-  const sanitize = (raw: string) =>
-    raw.toUpperCase().match(CODE_ALPHABET)?.join("").slice(0, 4) ?? "";
 
   const handleJoin = () => {
     if (joinCode.length !== 4) return;
@@ -170,6 +158,23 @@ export function GameLobby({
     );
   }
 
+  // -------- Host: the room could not be created --------
+  if (mode === "host" && status === "disconnected" && lastError) {
+    return (
+      <div className={screen}>
+        <Header onBack={() => { disconnect(); setMode("select"); }} label="Back" />
+        <div className="flex-1 flex items-center justify-center px-6 pb-8">
+          <div className="w-full max-w-sm space-y-4 animate-slide-in-bottom">
+            <ConnectionNotice error={lastError} onPlayHere={playHere} />
+            <Button onClick={handleHost} className="w-full min-h-14 text-base" size="lg">
+              Try again
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // -------- Host: code displayed --------
   if (mode === "host" && status === "hosting") {
     return (
@@ -214,9 +219,11 @@ export function GameLobby({
               </div>
             </button>
 
+            {lastError && <ConnectionNotice error={lastError} />}
+
             <div className="flex items-center gap-2 justify-center text-muted-foreground">
               <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent opacity-75" />
+                <span className="animate-ping motion-reduce:animate-none absolute inline-flex h-full w-full rounded-full bg-accent opacity-75" />
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-accent" />
               </span>
               <span className="text-sm">Waiting for player…</span>
@@ -255,7 +262,7 @@ export function GameLobby({
 
             <Input
               value={joinCode}
-              onChange={(e) => setJoinCode(sanitize(e.target.value))}
+              onChange={(e) => setJoinCode(normalizeRoomCode(e.target.value))}
               placeholder="ABCD"
               inputMode="text"
               autoCapitalize="characters"
@@ -269,6 +276,8 @@ export function GameLobby({
               maxLength={4}
               onKeyDown={(e) => { if (e.key === "Enter") handleJoin(); }}
             />
+
+            {lastError && !connecting && <ConnectionNotice error={lastError} onPlayHere={playHere} />}
 
             <Button
               onClick={handleJoin}
@@ -332,7 +341,7 @@ export function GameLobby({
             </div>
           </div>
 
-          <Button onClick={onLocalPlay} variant="outline" className="w-full h-14">
+          <Button onClick={playHere} variant="outline" className="w-full h-14">
             <WifiOff className="w-5 h-5 mr-2" />
             Pass &amp; Play (Offline)
           </Button>

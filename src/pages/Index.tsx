@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { Users, User, Gamepad2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GameLobby } from "@/components/GameLobby";
+import { ConnectionOverlay } from "@/components/ConnectionNotice";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { GameShell } from "@/components/GameShell";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -43,10 +44,15 @@ const Index = () => {
     }
   }, []);
 
-  const peer = usePeer(handlePeerMessage);
+  const peer = usePeer(handlePeerMessage, { game: game?.id });
+  const { disconnect } = peer;
+
+  // Set when a broken online game carries on as Pass & Play on this device.
+  const [localFallback, setLocalFallback] = useState(false);
 
   // Solo games skip the lobby entirely; leaving a game resets peer state.
   useEffect(() => {
+    setLocalFallback(false);
     if (!game) {
       setLive(false);
       return;
@@ -55,11 +61,27 @@ const Index = () => {
   }, [game]);
 
   const goHome = useCallback(() => {
-    peer.disconnect();
+    disconnect();
     navigate("/");
-  }, [peer, navigate]);
+  }, [disconnect, navigate]);
 
-  const isOnline = live && !game?.solo && peer.status === "connected";
+  // From the lobby: drop any half-open connection and play Pass & Play.
+  const startLocal = useCallback(() => {
+    disconnect();
+    setLive(true);
+  }, [disconnect]);
+
+  // From a broken online game: keep the board, stop talking to the network.
+  const continueHere = useCallback(() => {
+    disconnect();
+    setLocalFallback(true);
+  }, [disconnect]);
+
+  // "reconnecting" still counts as online: the overlay blocks the board, and
+  // anything sent meanwhile is replayed once the link is back.
+  const linkUp = peer.status === "connected" || peer.status === "reconnecting";
+  const isOnline = live && !game?.solo && !localFallback && linkUp;
+  const onlineBroken = live && !!game && !game.solo && !localFallback;
   const commonProps = useMemo(
     () => ({
       onBack: goHome,
@@ -129,10 +151,11 @@ const Index = () => {
           <GameLobby
             gameName={game.title}
             onBack={goHome}
-            onLocalPlay={() => setLive(true)}
+            onLocalPlay={startLocal}
             onGameStart={() => setLive(true)}
             peerId={peer.peerId}
             status={peer.status}
+            lastError={peer.lastError}
             isHost={peer.isHost}
             hostGame={peer.hostGame}
             joinGame={peer.joinGame}
@@ -149,6 +172,12 @@ const Index = () => {
         <ErrorBoundary resetKey={slug} onBack={goHome}>
           <Suspense fallback={<LoadingScreen name={game.title} />}>{renderGame(game.id)}</Suspense>
         </ErrorBoundary>
+        <ConnectionOverlay
+          reconnecting={onlineBroken && peer.status === "reconnecting"}
+          error={onlineBroken ? peer.lastError : null}
+          onLeave={goHome}
+          onPlayHere={continueHere}
+        />
       </GameShell>
     );
   }

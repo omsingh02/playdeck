@@ -26,3 +26,5 @@ dist-ssr
 # deployment
 .vercel
 .env*
+# the documented template is safe to commit; real values never are
+!.env.example
