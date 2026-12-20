@@ -5,52 +5,24 @@ import { RotateCcw, ArrowLeft, Trophy } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
 import { useFeedback } from "@/lib/feedback/useFeedback";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
+import { useDuoSession, type MoveEvent } from "@/hooks/useDuoSession";
+import { COLS, ROWS, connectFour, lowestOpenRow, type C4Line, type C4State } from "@/lib/engines/connectfour";
+import { RematchBanner } from "@/components/RematchBanner";
 import { cssVars } from "@/lib/css";
 
-type Player = 1 | 2 | null;
-type Board = Player[][];
-
-const ROWS = 6;
-const COLS = 7;
 const P1 = "#fbbf24"; // gold
 const P2 = "#ef4444"; // crimson
 
-interface GameMessage {
-  type: "move" | "reset";
-  col?: number;
-  row?: number;
-  player?: Player;
-}
+/** How long a disc takes to land. The win sound waits this long; the result itself does not. */
+const DROP_MS = 380;
 
 interface ConnectFourProps {
   onBack: () => void;
   isOnline?: boolean;
   isHost?: boolean;
-  sendData?: <T>(data: T) => void;
-  lastMessage?: unknown;
-}
-
-function emptyBoard(): Board {
-  return Array.from({ length: ROWS }, () => Array<Player>(COLS).fill(null));
-}
-
-function checkWin(b: Board, row: number, col: number, p: Player): [number, number][] | null {
-  const dirs = [[0, 1], [1, 0], [1, 1], [1, -1]];
-  for (const [dr, dc] of dirs) {
-    const cells: [number, number][] = [[row, col]];
-    for (let i = 1; i < 4; i++) {
-      const r = row + dr * i, c = col + dc * i;
-      if (r < 0 || r >= ROWS || c < 0 || c >= COLS || b[r][c] !== p) break;
-      cells.push([r, c]);
-    }
-    for (let i = 1; i < 4; i++) {
-      const r = row - dr * i, c = col - dc * i;
-      if (r < 0 || r >= ROWS || c < 0 || c >= COLS || b[r][c] !== p) break;
-      cells.push([r, c]);
-    }
-    if (cells.length >= 4) return cells;
-  }
-  return null;
+  sendData?: (data: unknown) => void;
+  /** `usePeer().attach`: the other player's moves and rematch messages. */
+  attach?: (handler: (data: unknown) => void) => () => void;
 }
 
 // Solid plastic-clack via WebAudio
@@ -83,89 +55,58 @@ function useClack() {
   }, [audio]);
 }
 
-export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData, lastMessage }: ConnectFourProps) {
-  const [board, setBoard] = useState<Board>(emptyBoard);
-  const [currentPlayer, setCurrentPlayer] = useState<1 | 2>(1);
-  const [winner, setWinner] = useState<Player>(null);
-  const [winCells, setWinCells] = useState<[number, number][]>([]);
+export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData, attach }: ConnectFourProps) {
   const [hoverCol, setHoverCol] = useState<number | null>(null);
-  const [scores, setScores] = useState({ 1: 0, 2: 0, d: 0 });
-  const [dropAnim, setDropAnim] = useState<{ row: number; col: number; player: 1 | 2 } | null>(null);
   const { playWin, playLose, playDraw } = useGameEffects();
   const clack = useClack();
   useAmbientMusic(true, "upbeat");
-  const prevWinner = useRef<Player>(null);
+  const soundTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
 
-  const myPlayer: 1 | 2 = isOnline ? (isHost ? 1 : 2) : currentPlayer;
-  const isMyTurn = !isOnline || currentPlayer === myPlayer;
-
-  const lowestRow = useCallback((b: Board, col: number) => {
-    for (let r = ROWS - 1; r >= 0; r--) if (b[r][col] === null) return r;
-    return -1;
+  useEffect(() => {
+    const timers = soundTimers.current;
+    return () => timers.forEach(clearTimeout);
   }, []);
 
-  const applyMove = useCallback((col: number, player: 1 | 2, fromNet = false): boolean => {
-    const row = lowestRow(board, col);
-    if (row === -1 || winner) return false;
-    const next = board.map(r => [...r]);
-    next[row][col] = player;
-    setBoard(next);
-    setDropAnim({ row, col, player });
-    clack(row);
-    const win = checkWin(next, row, col, player);
-    if (win) {
-      setTimeout(() => {
-        setWinner(player);
-        setWinCells(win);
-      }, 380);
-    } else {
-      setCurrentPlayer(player === 1 ? 2 : 1);
-    }
-    if (!fromNet && isOnline && sendData) sendData({ type: "move", col, row, player });
-    return true;
-  }, [board, winner, isOnline, sendData, lowestRow, clack]);
+  // The result shows the moment the winning disc is accepted. Only the jingle waits
+  // for the disc to land, and that is a sound, not game state.
+  const onMove = useCallback(
+    ({ state, mySeat }: MoveEvent<C4State>) => {
+      if (state.lastMove) clack(state.lastMove.row);
+      const { outcome } = state;
+      if (outcome.kind === "win") {
+        const jingle = mySeat === null || outcome.seat === mySeat ? playWin : playLose;
+        const timer = setTimeout(() => {
+          soundTimers.current.delete(timer);
+          jingle();
+        }, DROP_MS);
+        soundTimers.current.add(timer);
+      } else if (outcome.kind === "draw") {
+        playDraw();
+      }
+    },
+    [clack, playWin, playLose, playDraw],
+  );
 
-  useEffect(() => {
-    if (!isOnline || !lastMessage) return;
-    const msg = lastMessage as GameMessage;
-    if (msg.type === "move" && msg.col !== undefined && msg.player) {
-      applyMove(msg.col, msg.player as 1 | 2, true);
-    } else if (msg.type === "reset") {
-      resetGame(true);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastMessage]);
+  const session = useDuoSession<C4State, C4Line>({ engine: connectFour, isOnline, isHost, sendData, attach, onMove });
+  const { state, play } = session;
+  const board = state.board;
+  const currentPlayer = state.turn;
+  const winner = state.outcome.kind === "win" ? state.outcome.seat : null;
+  const winCells = state.outcome.kind === "win" ? state.outcome.line : null;
+  const isDraw = state.outcome.kind === "draw";
+  const scores = { 1: session.scores[1], 2: session.scores[2], d: session.scores.draws };
+  const myPlayer = session.mySeat ?? currentPlayer;
+  const isMyTurn = session.mySeat === null || state.turn === session.mySeat;
+  const dropAnim = state.lastMove;
 
-  const isDraw = !winner && board.every(r => r.every(c => c !== null));
-
-  useEffect(() => {
-    if (winner && winner !== prevWinner.current) {
-      setScores(s => ({ ...s, [winner]: s[winner as 1 | 2] + 1 }));
-      if (isOnline) (winner === myPlayer ? playWin : playLose)();
-      else playWin();
-    } else if (isDraw && !prevWinner.current) {
-      setScores(s => ({ ...s, d: s.d + 1 }));
-      playDraw();
-    }
-    prevWinner.current = winner;
-  }, [winner, isDraw, isOnline, myPlayer, playWin, playLose, playDraw]);
-
-  const resetGame = useCallback((fromNet = false) => {
-    prevWinner.current = null;
-    setBoard(emptyBoard());
-    setCurrentPlayer(1);
-    setWinner(null);
-    setWinCells([]);
-    setDropAnim(null);
-    if (!fromNet && isOnline && sendData) sendData({ type: "reset" });
-  }, [isOnline, sendData]);
+  // On one device this starts the next round at once. Online it asks the other player.
+  const resetGame = () => session.requestRematch();
 
   const handleCol = (col: number) => {
-    if (winner || !isMyTurn) return;
-    applyMove(col, currentPlayer);
+    play({ col });
   };
 
-  const winSet = useMemo(() => new Set(winCells.map(([r, c]) => `${r}-${c}`)), [winCells]);
+  const winSet = useMemo(() => new Set((winCells ?? []).map(([r, c]) => `${r}-${c}`)), [winCells]);
 
   return (
     <div className="vh-fit flex flex-col items-center" style={{ paddingTop: "env(safe-area-inset-top)" }}>
@@ -177,7 +118,7 @@ export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData,
         <h1 className="font-bold text-base tracking-wide uppercase" style={{ fontFamily: "Fredoka, sans-serif" }}>
           Connect Four
         </h1>
-        <Button variant="ghost" size="icon" onClick={() => resetGame()} aria-label="Reset" className="h-11 w-11 rounded-full">
+        <Button variant="ghost" size="icon" onClick={resetGame} aria-label="Reset" className="h-11 w-11 rounded-full">
           <RotateCcw className="w-5 h-5" />
         </Button>
       </header>
@@ -225,7 +166,7 @@ export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData,
                 onPointerDown={() => handleCol(col)}
                 onPointerEnter={() => setHoverCol(col)}
                 onPointerLeave={() => setHoverCol(null)}
-                disabled={!!winner || !isMyTurn || lowestRow(board, col) === -1}
+                disabled={!!winner || !isMyTurn || lowestOpenRow(board, col) === -1}
                 aria-label={`Drop in column ${col + 1}`}
                 className={cn(
                   "relative flex flex-col gap-1.5 sm:gap-2.5 group",
@@ -236,7 +177,7 @@ export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData,
               >
                 {Array.from({ length: ROWS }).map((_, row) => {
                   const cell = board[row][col];
-                  const isHovering = hoverCol === col && !winner && isMyTurn && lowestRow(board, col) === row;
+                  const isHovering = hoverCol === col && !winner && isMyTurn && lowestOpenRow(board, col) === row;
                   const animating = dropAnim?.row === row && dropAnim?.col === col;
                   const inWin = winSet.has(`${row}-${col}`);
                   const color = cell === 1 ? P1 : cell === 2 ? P2 : null;
@@ -272,14 +213,24 @@ export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData,
         </div>
       </div>
 
-      {/* Replay */}
-      <div className="w-full px-4 pb-3 pt-2 shrink-0" style={{ paddingBottom: "max(env(safe-area-inset-bottom), 12px)" }}>
+      {/* Rematch + replay */}
+      <div className="w-full px-4 pb-3 pt-2 shrink-0 flex flex-col gap-2" style={{ paddingBottom: "max(env(safe-area-inset-bottom), 12px)" }}>
+        {isOnline && (
+          <RematchBanner
+            rematch={session.rematch}
+            onAccept={session.requestRematch}
+            onDecline={session.declineRematch}
+            onDismiss={session.dismissRematch}
+          />
+        )}
         {(winner || isDraw) ? (
-          <Button onClick={() => resetGame()} size="lg" className="w-full h-12 font-bold tracking-wide">
-            Play Again
-          </Button>
+          session.rematch === "none" && (
+            <Button onClick={resetGame} size="lg" className="w-full h-12 font-bold tracking-wide">
+              {isOnline ? "Ask for a rematch" : "Play Again"}
+            </Button>
+          )
         ) : (
-          isOnline && (
+          isOnline && session.rematch === "none" && (
             <p className="text-center text-xs text-white/40">
               {isHost ? "Hosting" : "Joined"} · {isMyTurn ? "Your move" : "Waiting"}
             </p>

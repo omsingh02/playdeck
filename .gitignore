@@ -28,3 +28,6 @@ dist-ssr
 .env*
 # the documented template is safe to commit; real values never are
 !.env.example
+
+# Test coverage reports
+coverage

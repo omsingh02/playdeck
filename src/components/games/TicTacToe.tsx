@@ -4,16 +4,16 @@ import { cn } from "@/lib/utils";
 import { RotateCcw, Home } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
+import { useDuoSession, type MoveEvent } from "@/hooks/useDuoSession";
+import { ticTacToe, type TttLine, type TttState } from "@/lib/engines/tictactoe";
+import type { Seat } from "@/lib/engines/types";
+import { RematchBanner } from "@/components/RematchBanner";
 import { cssVars } from "@/lib/css";
 
 type Player = "X" | "O" | null;
-type Board = Player[];
 
-const WINNING_COMBINATIONS = [
-  [0, 1, 2], [3, 4, 5], [6, 7, 8],
-  [0, 3, 6], [1, 4, 7], [2, 5, 8],
-  [0, 4, 8], [2, 4, 6],
-];
+/** Seat 1 (the host online, the first player on one device) plays X. */
+const symbolOf = (seat: Seat): "X" | "O" => (seat === 1 ? "X" : "O");
 
 // Slight per-render jitter so chalk strokes feel hand-drawn (stable per cell index).
 const wobble = (i: number, amp = 2) => {
@@ -21,18 +21,13 @@ const wobble = (i: number, amp = 2) => {
   return ((s - Math.floor(s)) - 0.5) * 2 * amp;
 };
 
-interface GameMessage {
-  type: "move" | "reset" | "start";
-  index?: number;
-  player?: Player;
-}
-
 interface TicTacToeProps {
   onBack: () => void;
   isOnline?: boolean;
   isHost?: boolean;
-  sendData?: <T>(data: T) => void;
-  lastMessage?: unknown;
+  sendData?: (data: unknown) => void;
+  /** `usePeer().attach`: the other player's moves and rematch messages. */
+  attach?: (handler: (data: unknown) => void) => () => void;
 }
 
 // === SVG mark components ============================================
@@ -170,92 +165,69 @@ const Tally = ({ count }: { count: number }) => {
 };
 
 // === Main ============================================================
-export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, lastMessage }: TicTacToeProps) {
-  const [board, setBoard] = useState<Board>(Array(9).fill(null));
-  const [currentPlayer, setCurrentPlayer] = useState<"X" | "O">("X");
-  const [winningLine, setWinningLine] = useState<number[] | null>(null);
-  const [scores, setScores] = useState({ X: 0, O: 0, draws: 0 });
+export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, attach }: TicTacToeProps) {
   const [dust, setDust] = useState<{ id: number; x: number; y: number }[]>([]);
   const { playMove, playWin, playLose, playDraw, playClick } = useGameEffects();
   useAmbientMusic(true, "chill");
-  const prevWinnerRef = useRef<Player>(null);
   const dustIdRef = useRef(0);
+  const dustTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
 
-  const mySymbol: "X" | "O" = isOnline ? (isHost ? "X" : "O") : currentPlayer;
-  const isMyTurn = !isOnline || currentPlayer === mySymbol;
-
-  const checkWinner = useCallback((squares: Board): { winner: Player; line: number[] | null } => {
-    for (const [a, b, c] of WINNING_COMBINATIONS) {
-      if (squares[a] && squares[a] === squares[b] && squares[a] === squares[c]) {
-        return { winner: squares[a], line: [a, b, c] };
-      }
-    }
-    return { winner: null, line: null };
+  useEffect(() => {
+    const timers = dustTimers.current;
+    return () => timers.forEach(clearTimeout);
   }, []);
 
-  useEffect(() => {
-    if (!isOnline || !lastMessage) return;
-    const msg = lastMessage as GameMessage;
-    if (msg.type === "move" && msg.index !== undefined && msg.player) {
-      setBoard((prev) => {
-        const newBoard = [...prev];
-        newBoard[msg.index!] = msg.player!;
-        const result = checkWinner(newBoard);
-        if (result.winner) setWinningLine(result.line);
-        return newBoard;
-      });
-      setCurrentPlayer((prev) => (prev === "X" ? "O" : "X"));
-    } else if (msg.type === "reset") {
-      setBoard(Array(9).fill(null));
-      setCurrentPlayer("X");
-      setWinningLine(null);
-    }
-  }, [lastMessage, isOnline, checkWinner]);
-
-  const { winner } = checkWinner(board);
-  const isDraw = !winner && board.every((cell) => cell !== null);
-
-  useEffect(() => {
-    if (winner && winner !== prevWinnerRef.current) {
-      setScores((s) => ({ ...s, [winner]: s[winner as "X" | "O"] + 1 }));
-      if (isOnline) {
-        if (winner === mySymbol) playWin(); else playLose();
-      } else {
-        playWin();
-      }
-    } else if (isDraw && !prevWinnerRef.current) {
-      setScores((s) => ({ ...s, draws: s.draws + 1 }));
-      playDraw();
-    }
-    prevWinnerRef.current = winner;
-  }, [winner, isDraw, isOnline, mySymbol, playWin, playLose, playDraw]);
-
-  const spawnDust = (index: number) => {
+  const spawnDust = useCallback((index: number) => {
     const id = ++dustIdRef.current;
     setDust((d) => [...d, { id, x: index % 3, y: Math.floor(index / 3) }]);
-    setTimeout(() => setDust((d) => d.filter((p) => p.id !== id)), 700);
-  };
+    const timer = setTimeout(() => {
+      dustTimers.current.delete(timer);
+      setDust((d) => d.filter((p) => p.id !== id));
+    }, 700);
+    dustTimers.current.add(timer);
+  }, []);
+
+  // Sound and chalk dust follow every accepted move. The rules live in the engine.
+  const onMove = useCallback(
+    ({ state, mySeat, source }: MoveEvent<TttState>) => {
+      if (source === "local") playMove();
+      if (state.lastIndex !== null) spawnDust(state.lastIndex);
+      if (state.outcome.kind === "win") {
+        if (mySeat === null || state.outcome.seat === mySeat) playWin();
+        else playLose();
+      } else if (state.outcome.kind === "draw") {
+        playDraw();
+      }
+    },
+    [playMove, playWin, playLose, playDraw, spawnDust],
+  );
+
+  const session = useDuoSession<TttState, TttLine>({ engine: ticTacToe, isOnline, isHost, sendData, attach, onMove });
+  const { state, play } = session;
+
+  const board = useMemo<Player[]>(
+    () => state.board.map((cell) => (cell === null ? null : symbolOf(cell))),
+    [state.board],
+  );
+  const currentPlayer = symbolOf(state.turn);
+  const mySymbol = session.mySeat === null ? currentPlayer : symbolOf(session.mySeat);
+  const isMyTurn = session.mySeat === null || state.turn === session.mySeat;
+  const winner: Player = state.outcome.kind === "win" ? symbolOf(state.outcome.seat) : null;
+  const winningLine = state.outcome.kind === "win" ? state.outcome.line : null;
+  const isDraw = state.outcome.kind === "draw";
+  const scores = { X: session.scores[1], O: session.scores[2], draws: session.scores.draws };
+  // Online, both players have to agree to a rematch, so the banner can show mid-game too.
+  const showRematchBanner = isOnline && session.rematch !== "none";
+  const showPlayAgain = (winner !== null || isDraw) && session.rematch === "none";
 
   const handleCellClick = useCallback((index: number) => {
-    if (board[index] || winner || (isOnline && !isMyTurn)) return;
-    playMove();
-    spawnDust(index);
-    const newBoard = [...board];
-    newBoard[index] = currentPlayer;
-    setBoard(newBoard);
-    if (isOnline && sendData) sendData({ type: "move", index, player: currentPlayer });
-    const result = checkWinner(newBoard);
-    if (result.winner) setWinningLine(result.line);
-    else setCurrentPlayer(currentPlayer === "X" ? "O" : "X");
-  }, [board, winner, isOnline, isMyTurn, currentPlayer, playMove, sendData, checkWinner]);
+    play({ index });
+  }, [play]);
 
+  // On one device this starts the next round at once. Online it asks the other player.
   const resetGame = () => {
     playClick();
-    prevWinnerRef.current = null;
-    setBoard(Array(9).fill(null));
-    setCurrentPlayer("X");
-    setWinningLine(null);
-    if (isOnline && sendData) sendData({ type: "reset" });
+    session.requestRematch();
   };
 
   // Compute slash endpoints for winning line.
@@ -416,12 +388,25 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, l
         </div>
       </div>
 
-      {/* Play again */}
-      {(winner || isDraw) && (
-        <div className="p-6 max-w-md mx-auto w-full animate-slide-up">
-          <Button onClick={resetGame} className="w-full font-hand text-lg" size="lg">
-            Wipe the board · Play again
-          </Button>
+      {/* Rematch prompts and replay. Sticks to the bottom of the screen on phones too short to show the board and this together. */}
+      {(showRematchBanner || showPlayAgain) && (
+        <div
+          className="sticky bottom-0 z-10 mx-auto flex w-full max-w-md flex-col gap-3 px-6 pt-6 animate-slide-up"
+          style={{ paddingBottom: "max(env(safe-area-inset-bottom), 1.5rem)" }}
+        >
+          {showRematchBanner && (
+            <RematchBanner
+              rematch={session.rematch}
+              onAccept={session.requestRematch}
+              onDecline={session.declineRematch}
+              onDismiss={session.dismissRematch}
+            />
+          )}
+          {showPlayAgain && (
+            <Button onClick={resetGame} className="w-full font-hand text-lg" size="lg">
+              {isOnline ? "Wipe the board · Ask for a rematch" : "Wipe the board · Play again"}
+            </Button>
+          )}
         </div>
       )}
     </div>

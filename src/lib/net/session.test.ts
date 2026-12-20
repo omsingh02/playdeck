@@ -3,7 +3,7 @@ import { FakePeer, asPeerLike, type FakeConn } from "@/test/fakePeer";
 import { buildPeerOptions } from "./iceConfig";
 import { makeEnvelope } from "./protocol";
 import { toPeerId } from "./roomCode";
-import { MAX_RECONNECT_ATTEMPTS, PeerSession, TIMING } from "./session";
+import { HELD_LIMIT, MAX_RECONNECT_ATTEMPTS, PeerSession, TIMING } from "./session";
 
 const drain = async () => {
   for (let i = 0; i < 60; i++) await Promise.resolve();
@@ -443,6 +443,95 @@ describe("messages", () => {
     guest.sendData(2);
     await drain();
     expect(got).toEqual([1]);
+  });
+
+  describe("attach", () => {
+    it("holds what arrives before any board is attached and hands it over once, in order", async () => {
+      const { host, guest } = await connectPair();
+      guest.sendData({ type: "start" });
+      guest.sendData({ type: "move", n: 1 });
+      guest.sendData({ type: "move", n: 2 });
+      await drain();
+      const got: unknown[] = [];
+      host.attach((d) => got.push(d));
+      expect(got).toEqual([{ type: "start" }, { type: "move", n: 1 }, { type: "move", n: 2 }]);
+
+      const second: unknown[] = [];
+      host.attach((d) => second.push(d));
+      expect(second).toEqual([]);
+    });
+
+    it("delivers live messages to every attached board without holding them", async () => {
+      const { host, guest } = await connectPair();
+      const a: unknown[] = [];
+      const b: unknown[] = [];
+      host.attach((d) => a.push(d));
+      host.attach((d) => b.push(d));
+      guest.sendData(1);
+      await drain();
+      expect(a).toEqual([1]);
+      expect(b).toEqual([1]);
+      const late: unknown[] = [];
+      host.attach((d) => late.push(d));
+      expect(late).toEqual([]);
+    });
+
+    it("holds again after the last board detaches", async () => {
+      const { host, guest } = await connectPair();
+      const first: unknown[] = [];
+      const off = host.attach((d) => first.push(d));
+      guest.sendData("seen");
+      await drain();
+      off();
+      guest.sendData("missed");
+      await drain();
+      const next: unknown[] = [];
+      host.attach((d) => next.push(d));
+      expect(first).toEqual(["seen"]);
+      expect(next).toEqual(["missed"]);
+    });
+
+    it("keeps only the newest HELD_LIMIT messages", async () => {
+      const { host, guest } = await connectPair();
+      for (let i = 0; i < HELD_LIMIT + 5; i++) guest.sendData(i);
+      await drain();
+      const got: unknown[] = [];
+      host.attach((d) => got.push(d));
+      expect(got).toHaveLength(HELD_LIMIT);
+      expect(got[0]).toBe(5);
+      expect(got[HELD_LIMIT - 1]).toBe(HELD_LIMIT + 4);
+    });
+
+    it("forgets held messages when the room ends", async () => {
+      const { host, guest } = await connectPair();
+      guest.sendData("old room");
+      await drain();
+      host.disconnect();
+      const got: unknown[] = [];
+      host.attach((d) => got.push(d));
+      expect(got).toEqual([]);
+    });
+
+    it("reports a handler that throws while replaying and still attaches it", async () => {
+      const report = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { host, guest } = await connectPair();
+      guest.sendData(1);
+      await drain();
+      const got: unknown[] = [];
+      let first = true;
+      host.attach((d) => {
+        got.push(d);
+        if (first) {
+          first = false;
+          throw new Error("boom");
+        }
+      });
+      guest.sendData(2);
+      await drain();
+      expect(got).toEqual([1, 2]);
+      expect(report).toHaveBeenCalledTimes(1);
+      report.mockRestore();
+    });
   });
 
   it("turns undefined into null so the payload survives JSON", async () => {
