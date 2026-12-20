@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
+import { useFeedback } from "@/lib/feedback/useFeedback";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
 import { safeGetNumber, safeSet } from "@/lib/storage";
 
@@ -28,7 +29,7 @@ export function WhackAMole({ onBack }: WhackAMoleProps) {
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const spawnRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const endRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const ctxRef = useRef<AudioContext | null>(null);
+  const { audio, vibrate } = useFeedback();
   const startedAtRef = useRef(0);
   const popupIdRef = useRef(0);
 
@@ -40,8 +41,8 @@ export function WhackAMole({ onBack }: WhackAMoleProps) {
 
   const playBonk = useCallback(() => {
     try {
-      const ctx = ctxRef.current ?? (ctxRef.current = new (window.AudioContext || window.webkitAudioContext)());
-      if (ctx.state === "suspended") ctx.resume();
+      const ctx = audio();
+      if (!ctx) return;
       const t = ctx.currentTime;
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
@@ -53,11 +54,12 @@ export function WhackAMole({ onBack }: WhackAMoleProps) {
       osc.connect(g).connect(ctx.destination);
       osc.start(t); osc.stop(t + 0.18);
     } catch { /* Audio is optional: a blocked AudioContext must not stop the game. */ }
-  }, []);
+  }, [audio]);
 
   const playMiss = useCallback(() => {
     try {
-      const ctx = ctxRef.current ?? (ctxRef.current = new (window.AudioContext || window.webkitAudioContext)());
+      const ctx = audio();
+      if (!ctx) return;
       const t = ctx.currentTime;
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
@@ -67,7 +69,7 @@ export function WhackAMole({ onBack }: WhackAMoleProps) {
       osc.connect(g).connect(ctx.destination);
       osc.start(t); osc.stop(t + 0.1);
     } catch { /* Audio is optional: a blocked AudioContext must not stop the game. */ }
-  }, []);
+  }, [audio]);
 
   const spawnLoop = useCallback(() => {
     if (state !== "playing") return;
@@ -113,18 +115,18 @@ export function WhackAMole({ onBack }: WhackAMoleProps) {
     spawnRef.current = setTimeout(spawnLoop, 600);
   }, [cleanup, spawnLoop]);
 
-  useEffect(() => () => { cleanup(); if (ctxRef.current) try { ctxRef.current.close(); } catch { /* context already closed */ } }, [cleanup]);
+  useEffect(() => cleanup, [cleanup]);
 
   const whack = (i: number, e: React.PointerEvent) => {
     if (state !== "playing") { if (state === "idle") start(); return; }
     if (!active.has(i)) {
       // miss
       comboRef.current = 0; setCombo(0); playMiss();
-      if (navigator.vibrate) navigator.vibrate(15);
+      vibrate(15);
       return;
     }
     playBonk();
-    if (navigator.vibrate) navigator.vibrate(25);
+    vibrate(25);
     setBonking(p => new Set(p).add(i));
     setTimeout(() => setBonking(p => { const n = new Set(p); n.delete(i); return n; }), 240);
 

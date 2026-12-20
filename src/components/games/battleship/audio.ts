@@ -1,50 +1,35 @@
 import { useCallback, useEffect, useRef } from "react";
-import { useSettings } from "@/hooks/useSettings";
+import { useFeedback } from "@/lib/feedback/useFeedback";
 
 /**
- * Battleship-specific synthesized SFX. Shares a single AudioContext, pre-warms
- * on first user gesture, and routes all sounds through a master gain so future
- * features (ducking, mute) can hook in.
+ * Battleship-specific synthesized SFX. Uses the shared AudioContext, and routes
+ * all sounds through a master gain so future features (ducking, mute) can hook
+ * in. Sound and Haptics settings are enforced by useFeedback.
  */
 export function useBattleshipAudio() {
-  const { soundEnabled, hapticEnabled } = useSettings();
-  const ctxRef = useRef<AudioContext | null>(null);
+  const { audio, vibrate } = useFeedback();
   const masterRef = useRef<GainNode | null>(null);
 
   const getCtx = useCallback(() => {
-    if (typeof window === "undefined") return null;
-    if (!ctxRef.current) {
-      try {
-        const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        ctxRef.current = new Ctx();
-        const m = ctxRef.current.createGain();
-        m.gain.value = 0.9;
-        m.connect(ctxRef.current.destination);
-        masterRef.current = m;
-      } catch {
-        return null;
-      }
+    const ctx = audio();
+    if (!ctx) return null;
+    // The master gain belongs to one context. Rebuild it if the shared context was replaced.
+    if (!masterRef.current || masterRef.current.context !== ctx) {
+      const m = ctx.createGain();
+      m.gain.value = 0.9;
+      m.connect(ctx.destination);
+      masterRef.current = m;
     }
-    if (ctxRef.current.state === "suspended") ctxRef.current.resume();
-    return ctxRef.current;
-  }, []);
+    return ctx;
+  }, [audio]);
 
+  // The context is shared with every other game, so only detach our own node.
   useEffect(() => {
     return () => {
-      ctxRef.current?.close().catch(() => {});
-      ctxRef.current = null;
+      masterRef.current?.disconnect();
+      masterRef.current = null;
     };
   }, []);
-
-  const vibrate = useCallback(
-    (pattern: number | number[]) => {
-      if (!hapticEnabled) return;
-      if (typeof navigator !== "undefined" && navigator.vibrate) {
-        try { navigator.vibrate(pattern); } catch { /* noop */ }
-      }
-    },
-    [hapticEnabled]
-  );
 
   /** Make a quick ADSR envelope on a gain node. */
   const envelope = (ctx: AudioContext, attack: number, decay: number, peak: number) => {
@@ -57,7 +42,6 @@ export function useBattleshipAudio() {
   };
 
   const playPing = useCallback(() => {
-    if (!soundEnabled) return;
     const ctx = getCtx();
     if (!ctx || !masterRef.current) return;
     const osc = ctx.createOscillator();
@@ -67,10 +51,12 @@ export function useBattleshipAudio() {
     osc.connect(g).connect(masterRef.current);
     osc.start();
     osc.stop(ctx.currentTime + 0.2);
-  }, [soundEnabled, getCtx]);
+  }, [getCtx]);
 
+  // Each cue vibrates before it touches audio. Sound and Haptics are separate settings,
+  // and Web Audio can be missing, so a haptic must never wait on a context.
   const playFire = useCallback(() => {
-    if (!soundEnabled) return;
+    vibrate(15);
     const ctx = getCtx();
     if (!ctx || !masterRef.current) return;
     // Noise sweep "fwooom"
@@ -88,11 +74,10 @@ export function useBattleshipAudio() {
     g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
     src.connect(filter).connect(g).connect(masterRef.current);
     src.start();
-    vibrate(15);
-  }, [soundEnabled, getCtx, vibrate]);
+  }, [getCtx, vibrate]);
 
   const playSplash = useCallback(() => {
-    if (!soundEnabled) return;
+    vibrate(20);
     const ctx = getCtx();
     if (!ctx || !masterRef.current) return;
     const buf = ctx.createBuffer(1, ctx.sampleRate * 0.25, ctx.sampleRate);
@@ -108,11 +93,10 @@ export function useBattleshipAudio() {
     g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
     src.connect(filter).connect(g).connect(masterRef.current);
     src.start();
-    vibrate(20);
-  }, [soundEnabled, getCtx, vibrate]);
+  }, [getCtx, vibrate]);
 
   const playHit = useCallback(() => {
-    if (!soundEnabled) return;
+    vibrate([30, 20, 40]);
     const ctx = getCtx();
     if (!ctx || !masterRef.current) return;
     // Thump
@@ -138,11 +122,10 @@ export function useBattleshipAudio() {
     cg.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
     src.connect(filter).connect(cg).connect(masterRef.current);
     src.start();
-    vibrate([30, 20, 40]);
-  }, [soundEnabled, getCtx, vibrate]);
+  }, [getCtx, vibrate]);
 
   const playSunk = useCallback(() => {
-    if (!soundEnabled) return;
+    vibrate([60, 40, 80, 40, 120]);
     const ctx = getCtx();
     if (!ctx || !masterRef.current) return;
     [330, 277, 220].forEach((f, i) => {
@@ -159,11 +142,10 @@ export function useBattleshipAudio() {
       o.start(t0);
       o.stop(t0 + 0.5);
     });
-    vibrate([60, 40, 80, 40, 120]);
-  }, [soundEnabled, getCtx, vibrate]);
+  }, [getCtx, vibrate]);
 
   const playWin = useCallback(() => {
-    if (!soundEnabled) return;
+    vibrate([50, 30, 50, 30, 100]);
     const ctx = getCtx();
     if (!ctx || !masterRef.current) return;
     [466, 587, 698, 880].forEach((f, i) => {
@@ -179,11 +161,10 @@ export function useBattleshipAudio() {
       o.start(t0);
       o.stop(t0 + 0.45);
     });
-    vibrate([50, 30, 50, 30, 100]);
-  }, [soundEnabled, getCtx, vibrate]);
+  }, [getCtx, vibrate]);
 
   const playLose = useCallback(() => {
-    if (!soundEnabled) return;
+    vibrate([120, 60, 120]);
     const ctx = getCtx();
     if (!ctx || !masterRef.current) return;
     [349, 262].forEach((f, i) => {
@@ -199,11 +180,10 @@ export function useBattleshipAudio() {
       o.start(t0);
       o.stop(t0 + 0.6);
     });
-    vibrate([120, 60, 120]);
-  }, [soundEnabled, getCtx, vibrate]);
+  }, [getCtx, vibrate]);
 
   const playClick = useCallback(() => {
-    if (!soundEnabled) return;
+    vibrate(5);
     const ctx = getCtx();
     if (!ctx || !masterRef.current) return;
     const o = ctx.createOscillator();
@@ -213,11 +193,10 @@ export function useBattleshipAudio() {
     o.connect(g).connect(masterRef.current);
     o.start();
     o.stop(ctx.currentTime + 0.05);
-    vibrate(5);
-  }, [soundEnabled, getCtx, vibrate]);
+  }, [getCtx, vibrate]);
 
   const playError = useCallback(() => {
-    if (!soundEnabled) return;
+    vibrate([30, 20, 30]);
     const ctx = getCtx();
     if (!ctx || !masterRef.current) return;
     const o = ctx.createOscillator();
@@ -228,8 +207,7 @@ export function useBattleshipAudio() {
     o.connect(g).connect(masterRef.current);
     o.start();
     o.stop(ctx.currentTime + 0.2);
-    vibrate([30, 20, 30]);
-  }, [soundEnabled, getCtx, vibrate]);
+  }, [getCtx, vibrate]);
 
   return { playPing, playFire, playSplash, playHit, playSunk, playWin, playLose, playClick, playError };
 }

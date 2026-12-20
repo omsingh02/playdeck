@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, RotateCcw } from "lucide-react";
+import { useFeedback } from "@/lib/feedback/useFeedback";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
 
 interface DotsAndBoxesProps {
@@ -30,7 +31,7 @@ export function DotsAndBoxes({ onBack, isOnline, isHost, sendData, lastMessage }
   const [currentPlayer, setCurrentPlayer] = useState<1 | 2>(1);
   const [scores, setScores] = useState<[number, number]>([0, 0]);
   const [gameOver, setGameOver] = useState(false);
-  const ctxRef = useRef<AudioContext | null>(null);
+  const { audio, vibrate } = useFeedback();
   const linesRef = useRef(lines);
   const boxesRef = useRef(boxes);
   const cpRef = useRef(currentPlayer);
@@ -46,7 +47,8 @@ export function DotsAndBoxes({ onBack, isOnline, isHost, sendData, lastMessage }
 
   const tone = useCallback((freq: number, dur = 0.1) => {
     try {
-      const ctx = ctxRef.current ?? (ctxRef.current = new (window.AudioContext || window.webkitAudioContext)());
+      const ctx = audio();
+      if (!ctx) return;
       const t = ctx.currentTime;
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
@@ -56,7 +58,7 @@ export function DotsAndBoxes({ onBack, isOnline, isHost, sendData, lastMessage }
       osc.connect(g).connect(ctx.destination);
       osc.start(t); osc.stop(t + dur);
     } catch { /* Audio is optional: a blocked AudioContext must not stop the game. */ }
-  }, []);
+  }, [audio]);
 
   const placeLine = useCallback((line: Line, fromNet = false) => {
     const key = lineKey(line);
@@ -92,10 +94,10 @@ export function DotsAndBoxes({ onBack, isOnline, isHost, sendData, lastMessage }
     if (completed > 0) {
       setBoxes(nextBoxes);
       tone(660 + completed * 80, 0.18);
-      if (!fromNet && navigator.vibrate) navigator.vibrate(20);
+      if (!fromNet) vibrate(20);
     } else {
       tone(420, 0.06);
-      if (!fromNet && navigator.vibrate) navigator.vibrate(8);
+      if (!fromNet) vibrate(8);
     }
 
     const newScores: [number, number] = [...scoresRef.current];
@@ -110,7 +112,7 @@ export function DotsAndBoxes({ onBack, isOnline, isHost, sendData, lastMessage }
     }
 
     if (!fromNet && isOnline && sendData) sendData({ type: "move", line });
-  }, [isMyTurn, isOnline, sendData, tone]);
+  }, [isMyTurn, isOnline, sendData, tone, vibrate]);
 
   const resetGame = useCallback((fromNet = false) => {
     setLines(new Set()); setBoxes(new Map());

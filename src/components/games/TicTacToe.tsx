@@ -239,9 +239,6 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, l
   const handleCellClick = useCallback((index: number) => {
     if (board[index] || winner || (isOnline && !isMyTurn)) return;
     playMove();
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-      try { navigator.vibrate?.(8); } catch { /* no-op */ }
-    }
     spawnDust(index);
     const newBoard = [...board];
     newBoard[index] = currentPlayer;
