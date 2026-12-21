@@ -16,7 +16,7 @@
  *   - Every message reaches `subscribe` handlers in order and exactly once, even
  *     across a reconnect (see ledger.ts).
  */
-import Peer from "peerjs";
+import type { PeerJSOption } from "peerjs";
 import { connectionError, reasonFromPeerError, type ConnectionError, type ConnectionErrorReason } from "./errors";
 import { buildPeerOptions } from "./iceConfig";
 import { Ledger } from "./ledger";
@@ -110,7 +110,7 @@ const IDLE: PeerSnapshot = {
 export interface SessionOptions {
   /** The game being played, read when a handshake happens. */
   game: () => string | undefined;
-  createPeer?: (id?: string) => PeerLike;
+  createPeer?: (id?: string) => PeerLike | Promise<PeerLike>;
   /** Random bytes for room codes; defaults to the browser's CSPRNG. */
   random?: (length: number) => Uint8Array;
 }
@@ -123,8 +123,20 @@ interface Farewell {
   run: () => void;
 }
 
-const defaultCreatePeer = (id?: string): PeerLike => {
-  const options = buildPeerOptions();
+type PeerCtor = typeof import("peerjs")["default"];
+let cachedPeerCtor: PeerCtor | null = null;
+let peerCtorPromise: Promise<PeerCtor> | null = null;
+
+const loadPeerCtor = (): Promise<PeerCtor> => {
+  peerCtorPromise ??= import("peerjs").then((m) => {
+    cachedPeerCtor = m.default;
+    return m.default;
+  });
+  return peerCtorPromise;
+};
+
+const instantiatePeer = (Peer: PeerCtor, id?: string): PeerLike => {
+  const options: PeerJSOption = buildPeerOptions();
   return (id ? new Peer(id, options) : new Peer(options)) as unknown as PeerLike;
 };
 
@@ -170,11 +182,11 @@ export class PeerSession {
   private sessionId = "";
   private hostPeerId = "";
 
-  private readonly createPeer: (id?: string) => PeerLike;
+  private readonly createPeer?: (id?: string) => PeerLike | Promise<PeerLike>;
   private readonly random?: (length: number) => Uint8Array;
 
   constructor(private readonly options: SessionOptions) {
-    this.createPeer = options.createPeer ?? defaultCreatePeer;
+    this.createPeer = options.createPeer;
     this.random = options.random;
   }
 
@@ -454,38 +466,102 @@ export class PeerSession {
 
   /** Registers a peer with the server, resolving with the peer or the error type. */
   private openPeer(id?: string): Promise<OpenResult> {
+    const startEpoch = this.epoch;
     return new Promise((resolve) => {
-      let peer: PeerLike;
+      const attach = (peer: PeerLike) => {
+        let timer: Timer | null = null;
+        const finish = (result: OpenResult) => {
+          timer = this.cancel(timer);
+          peer.off("open", onOpen);
+          peer.off("error", onError);
+          this.opening = null;
+          resolve(result);
+        };
+        const onOpen = () => finish({ peer });
+        const onError = (err?: { type?: string }) => {
+          this.destroyPeer(peer);
+          finish({ type: err?.type ?? "unknown" });
+        };
+        this.opening = () => {
+          this.destroyPeer(peer);
+          finish({ type: "cancelled" });
+        };
+        timer = this.after(TIMING.openTimeoutMs, () => {
+          timer = null;
+          this.destroyPeer(peer);
+          finish({ type: "timeout" });
+        });
+        peer.on("open", onOpen);
+        peer.on("error", onError);
+      };
+
+      const attachAfterCreate = (make: () => PeerLike) => {
+        let peer: PeerLike;
+        try {
+          peer = make();
+        } catch {
+          this.opening = null;
+          resolve({ type: "browser-incompatible" });
+          return;
+        }
+        attach(peer);
+      };
+
+      if (!this.createPeer) {
+        if (cachedPeerCtor) {
+          attachAfterCreate(() => instantiatePeer(cachedPeerCtor!, id));
+          return;
+        }
+        this.opening = () => {
+          this.opening = null;
+          resolve({ type: "cancelled" });
+        };
+        loadPeerCtor().then(
+          (Peer) => {
+            if (startEpoch !== this.epoch) {
+              resolve({ type: "cancelled" });
+              return;
+            }
+            // Construct and register open/error listeners synchronously in the same turn.
+            attachAfterCreate(() => instantiatePeer(Peer, id));
+          },
+          () => {
+            this.opening = null;
+            resolve({ type: "browser-incompatible" });
+          },
+        );
+        return;
+      }
+
+      let created: PeerLike | Promise<PeerLike>;
       try {
-        peer = this.createPeer(id);
+        created = this.createPeer(id);
       } catch {
         resolve({ type: "browser-incompatible" });
         return;
       }
-      let timer: Timer | null = null;
-      const finish = (result: OpenResult) => {
-        timer = this.cancel(timer);
-        peer.off("open", onOpen);
-        peer.off("error", onError);
-        this.opening = null;
-        resolve(result);
-      };
-      const onOpen = () => finish({ peer });
-      const onError = (err?: { type?: string }) => {
-        this.destroyPeer(peer);
-        finish({ type: err?.type ?? "unknown" });
-      };
-      this.opening = () => {
-        this.destroyPeer(peer);
-        finish({ type: "cancelled" });
-      };
-      timer = this.after(TIMING.openTimeoutMs, () => {
-        timer = null;
-        this.destroyPeer(peer);
-        finish({ type: "timeout" });
-      });
-      peer.on("open", onOpen);
-      peer.on("error", onError);
+      if (created instanceof Promise) {
+        this.opening = () => {
+          this.opening = null;
+          resolve({ type: "cancelled" });
+        };
+        created.then(
+          (peer) => {
+            if (startEpoch !== this.epoch) {
+              this.destroyPeer(peer);
+              resolve({ type: "cancelled" });
+              return;
+            }
+            attach(peer);
+          },
+          () => {
+            this.opening = null;
+            resolve({ type: "browser-incompatible" });
+          },
+        );
+      } else {
+        attach(created);
+      }
     });
   }
 
