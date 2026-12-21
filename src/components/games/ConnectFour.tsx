@@ -163,14 +163,14 @@ export function ConnectFour({ onBack, isOnline = false, isHost = true, sendData,
             {Array.from({ length: COLS }).map((_, col) => (
               <button
                 key={col}
-                onPointerDown={() => handleCol(col)}
+                onClick={() => handleCol(col)}
                 onPointerEnter={() => setHoverCol(col)}
                 onPointerLeave={() => setHoverCol(null)}
                 disabled={!!winner || !isMyTurn || lowestOpenRow(board, col) === -1}
                 aria-label={`Drop in column ${col + 1}`}
                 className={cn(
                   "relative flex flex-col gap-1.5 sm:gap-2.5 group",
-                  "focus-visible:outline-none rounded-md",
+                  "focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring rounded-md",
                   (!winner && isMyTurn) ? "cursor-pointer" : "cursor-not-allowed"
                 )}
                 style={{ touchAction: "manipulation" }}

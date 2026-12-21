@@ -130,7 +130,7 @@ export function SimonSays({ onBack }: SimonSaysProps) {
   return (
     <div className="vh-fit flex flex-col" style={{ paddingTop: "env(safe-area-inset-top)" }}>
       <header className="px-3 pt-2 flex items-center justify-between shrink-0">
-        <Button variant="ghost" size="icon" onClick={onBack} className="h-11 w-11 rounded-full">
+        <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back to games" className="h-11 w-11 rounded-full">
           <ArrowLeft className="w-5 h-5" />
         </Button>
         <h1 className="font-bold text-base tracking-[0.2em] uppercase">Simon</h1>
@@ -155,8 +155,16 @@ export function SimonSays({ onBack }: SimonSaysProps) {
                   cursor: state === "input" ? "pointer" : "default",
                   pointerEvents: state === "input" ? "auto" : "none",
                 })}
+                role="button"
+                tabIndex={state === "input" ? 0 : -1}
                 aria-label={p.name}
                 onPointerDown={() => press(i)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    press(i);
+                  }
+                }}
               />
             ))}
             {/* center */}

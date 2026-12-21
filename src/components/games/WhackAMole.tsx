@@ -170,7 +170,7 @@ export function WhackAMole({ onBack }: WhackAMoleProps) {
       <div className="wam-tent h-12 sm:h-14 shrink-0" />
 
       <header className="px-3 pt-2 pb-1 flex items-center justify-between shrink-0">
-        <Button variant="ghost" size="icon" onClick={onBack} className="h-11 w-11 rounded-full bg-amber-950/40">
+        <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back to games" className="h-11 w-11 rounded-full bg-amber-950/40">
           <ArrowLeft className="w-5 h-5" />
         </Button>
         <div className="flex items-center gap-3 text-amber-50">
