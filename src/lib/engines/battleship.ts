@@ -123,8 +123,8 @@ const PLACEMENT_KEYS = ["name", "size", "row", "col", "orientation"];
 
 /**
  * A fleet checked down to the last field: the five standard ships, each once, with its real size, on the
- * board and not touching another ship's cells. Returns it in standard order with fresh objects, so the same
- * fleet always has the same JSON. Anything else is null.
+ * board and not sharing a cell with another ship (ships may sit side by side). Returns it in standard
+ * order with fresh objects, so the same fleet always has the same JSON. Anything else is null.
  */
 export function parseFleet(raw: unknown): Placement[] | null {
   try {
