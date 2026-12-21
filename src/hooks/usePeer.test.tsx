@@ -62,7 +62,6 @@ describe("usePeer", () => {
       isHost: false,
       connectionQuality: "unknown",
       lastError: null,
-      lastMessage: null,
     });
     for (const fn of ["hostGame", "joinGame", "sendData", "disconnect", "subscribe"] as const) {
       expect(typeof result.current[fn]).toBe("function");
@@ -95,8 +94,6 @@ describe("usePeer", () => {
     });
     await settle();
     expect(onGuest.mock.calls.map((call) => (call[0] as { i: number }).i)).toEqual(Array.from({ length: 20 }, (_, i) => i));
-    // The deprecated mirror still shows the newest message.
-    expect(guest.result.current.lastMessage).toEqual({ type: "move", i: 19 });
   });
 
   it("delivers to subscribers added after mount and stops after they unsubscribe", async () => {
