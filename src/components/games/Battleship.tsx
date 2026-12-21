@@ -35,9 +35,10 @@ interface BattleshipProps {
   sendData?: (data: unknown) => void;
   /** `usePeer().attach`: the other player's moves and rematch messages. */
   attach?: (handler: (data: unknown) => void) => () => void;
+  /** Index sets this when the players gave up on the link and chose to carry on on this device. */
+  gaveUpOnline?: boolean;
 }
 
-type Mode = "online" | "local";
 type Sounds = ReturnType<typeof useBattleshipAudio>;
 type Session = DuoSession<BattleshipState, BattleshipTally>;
 
@@ -50,23 +51,23 @@ const VERDICT_COPY: Record<Verdict, string> = {
 
 /**
  * A Battleship round cannot move from the network to one device: the other player's fleet is on their
- * device and nowhere else. So the two modes are two separate games, and leaving online play (the link was
- * given up on, and the players chose to carry on here) starts a fresh Pass & Play round.
+ * device and nowhere else. So a game is online or on one device from the moment it opens, and a dropped
+ * link does not change that: the round waits, with everything on screen, for the link to come back.
+ * Carrying on here is a new game, which Index starts under a new key (and says why with `gaveUpOnline`).
  */
-export function Battleship({ isOnline = false, isHost = true, ...rest }: BattleshipProps) {
-  const [wasOnline, setWasOnline] = useState(isOnline);
-  if (isOnline && !wasOnline) setWasOnline(true);
-  const mode: Mode = isOnline ? "online" : "local";
-  return <BattleshipGame key={mode} mode={mode} isHost={isHost} replacedOnline={!isOnline && wasOnline} {...rest} />;
+export function Battleship({ isOnline = false, isHost = true, gaveUpOnline = false, ...rest }: BattleshipProps) {
+  const [online] = useState(isOnline);
+  return <BattleshipGame online={online} linkUp={isOnline} isHost={isHost} replacedOnline={gaveUpOnline} {...rest} />;
 }
 
-interface GameProps extends Omit<BattleshipProps, "isOnline"> {
-  mode: Mode;
+interface GameProps extends Omit<BattleshipProps, "isOnline" | "gaveUpOnline"> {
+  online: boolean;
+  /** Whether the link to the other player is up right now. */
+  linkUp: boolean;
   replacedOnline: boolean;
 }
 
-function BattleshipGame({ mode, replacedOnline, onBack, isHost = true, sendData, attach }: GameProps) {
-  const online = mode === "online";
+function BattleshipGame({ online, linkUp, replacedOnline, onBack, isHost = true, sendData, attach }: GameProps) {
   const sounds = useBattleshipAudio();
   useAmbientMusic(true, "tense");
   const engine = useMemo(() => createBattleshipEngine({ local: !online }), [online]);
@@ -103,12 +104,24 @@ function BattleshipGame({ mode, replacedOnline, onBack, isHost = true, sendData,
   });
 
   // Each round starts with nothing placed, nothing locked in and nothing revealed.
-  return <Round key={session.round} session={session} online={online} replacedOnline={replacedOnline} sounds={sounds} onBack={onBack} />;
+  return (
+    <Round
+      key={session.round}
+      session={session}
+      online={online}
+      linked={!online || linkUp}
+      replacedOnline={replacedOnline}
+      sounds={sounds}
+      onBack={onBack}
+    />
+  );
 }
 
 interface RoundProps {
   session: Session;
   online: boolean;
+  /** Moves can reach the other player: always on one device, and online only while the link is up. */
+  linked: boolean;
   replacedOnline: boolean;
   sounds: Sounds;
   onBack: () => void;
@@ -119,7 +132,7 @@ interface Fleets {
   2: Placement[] | null;
 }
 
-function Round({ session, online, replacedOnline, sounds, onBack }: RoundProps) {
+function Round({ session, online, linked, replacedOnline, sounds, onBack }: RoundProps) {
   const { state, scores, mySeat, play } = session;
   const { playClick, playError } = sounds;
 
@@ -139,6 +152,11 @@ function Round({ session, online, replacedOnline, sounds, onBack }: RoundProps) 
       alive.current = false;
     };
   }, []);
+  // Read after hashing a fleet, which can outlast the link.
+  const linkedNow = useRef(linked);
+  useEffect(() => {
+    linkedNow.current = linked;
+  }, [linked]);
 
   const { outcome, pending } = state;
   const over = outcome.kind !== "playing";
@@ -147,17 +165,18 @@ function Round({ session, online, replacedOnline, sounds, onBack }: RoundProps) 
 
   // ---- Online: answering the other player's shots, and showing the fleet once the round is over ----
 
+  // Both wait for the link: a move played while it is down would change this device and never reach the other.
   useEffect(() => {
-    if (!online || mySeat === null || pending === null || pending.by === mySeat || fleet === null) return;
+    if (!online || !linked || mySeat === null || pending === null || pending.by === mySeat || fleet === null) return;
     // The shot is at this player's fleet, which is only on this device: this device says what it did.
     play(answerFor(fleet, state.shots[pending.by], pending.row, pending.col));
-  }, [online, mySeat, pending, fleet, play, state.shots]);
+  }, [online, linked, mySeat, pending, fleet, play, state.shots]);
 
   const myReveal = mySeat === null ? null : state.reveals[mySeat];
   useEffect(() => {
-    if (!online || mySeat === null || !over || fleet === null || salt === null || myReveal !== null) return;
+    if (!online || !linked || mySeat === null || !over || fleet === null || salt === null || myReveal !== null) return;
     play({ kind: "reveal", fleet, salt });
-  }, [online, mySeat, over, fleet, salt, myReveal, play]);
+  }, [online, linked, mySeat, over, fleet, salt, myReveal, play]);
 
   const theirReveal = them === null ? null : state.reveals[them];
   const theirCommit = them === null ? null : state.commits[them];
@@ -187,6 +206,7 @@ function Round({ session, online, replacedOnline, sounds, onBack }: RoundProps) 
       const chosen = newSalt();
       const commit = await commitFleet(placed, chosen);
       if (!alive.current) return;
+      if (!linkedNow.current) throw new Error("link_down");
       setFleet(placed);
       setSalt(chosen);
       const result = play({ kind: "ready", commit });
@@ -209,7 +229,7 @@ function Round({ session, online, replacedOnline, sounds, onBack }: RoundProps) 
 
   const viewer: Seat = mySeat ?? winner ?? state.turn;
   const foe = otherSeat(viewer);
-  const canFire = !over && state.phase === "battle" && state.pending === null && session.canMove && (online || cover === null);
+  const canFire = !over && state.phase === "battle" && state.pending === null && session.canMove && linked && (online || cover === null);
 
   const fire = (row: number, col: number) => {
     if (!canFire) return;
@@ -228,6 +248,7 @@ function Round({ session, online, replacedOnline, sounds, onBack }: RoundProps) 
   };
 
   const restart = () => {
+    if (!linked) return;
     playClick();
     session.requestRematch();
   };

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { ReactNode } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, type RenderResult } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SettingsProvider } from "@/contexts/SettingsContext";
 import { Battleship } from "@/components/games/Battleship";
@@ -413,6 +413,7 @@ async function rival(played: Placement[] = THEIRS, committed: Placement[] = play
 
 interface Duel {
   wire: FakeWire;
+  view: RenderResult;
   host: boolean;
   rival: Rival;
   round: number;
@@ -435,14 +436,23 @@ const lastMove = (d: Duel) => sent(d)[sent(d).length - 1].move as Record<string,
 const online = (wire: FakeWire, host: boolean) =>
   wrap(<Battleship onBack={noop} isOnline isHost={host} sendData={wire.sendData} attach={wire.attach} />);
 
+/** What Index hands the game when the link goes away or comes back: no sending while it is down. */
+function setLink(d: Pick<Duel, "view" | "host" | "wire">, up: boolean) {
+  d.view.rerender(
+    <SettingsProvider>
+      <Battleship onBack={noop} isOnline={up} isHost={d.host} sendData={up ? d.wire.sendData : undefined} attach={d.wire.attach} />
+    </SettingsProvider>,
+  );
+}
+
 /** This device has placed and locked in MINE; the rival has not said anything yet. */
 async function lockedIn(host: boolean, them?: Rival): Promise<Duel> {
   const wire = fakeWire();
-  online(wire, host);
+  const view = online(wire, host);
   placeFleet("Your fleet", MINE);
   fireEvent.click(button("Lock in fleet"));
   await waitFor(() => expect(wire.sent).toHaveLength(1));
-  return { wire, host, rival: them ?? (await rival()), round: 0, fired: [] };
+  return { wire, view, host, rival: them ?? (await rival()), round: 0, fired: [] };
 }
 
 const send = (d: Duel, move: Record<string, unknown>) => d.wire.receive({ type: "move", round: d.round, move });
@@ -671,7 +681,13 @@ describe("Battleship online: the battle", () => {
 
   it("rings the newest shot on the board it landed on", async () => {
     const d = await inBattle(true);
-    const ringed = (label: string, row: number, col: number) => cellIn(label, row, col).className.includes("ring-2");
+    // The fleet board is on the page twice (one copy per screen width, CSS hides one), so both must agree.
+    const ringed = (label: string, row: number, col: number) => {
+      const marks = boards(label).map((b) => b.querySelector<HTMLElement>(`[data-r="${row}"][data-c="${col}"]`)!.className.includes("ring-2"));
+      expect(marks.length).toBeGreaterThan(0);
+      expect(new Set(marks).size).toBe(1);
+      return marks[0];
+    };
     shoot(d, 0, 0);
     expect(ringed("Enemy waters", 0, 0)).toBe(true);
     theyShoot(d, 9, 9);
@@ -860,24 +876,145 @@ describe("Battleship online: rematch", () => {
   });
 });
 
-describe("Battleship when the online game is given up", () => {
-  it("carries on as a new Pass & Play game and says so", async () => {
+describe("Battleship when the link drops and comes back", () => {
+  it("keeps the round: the room stays open, so the other player can come back to it", async () => {
+    const d = await inBattle(true);
+    shoot(d, 0, 0);
+    theyShoot(d, 9, 9);
+    const sentBefore = d.wire.sent.length;
+
+    setLink(d, false);
+    expect(stateAt("Enemy waters", 0, 0)).toBe("hit");
+    expect(stateAt("Your fleet", 9, 9)).toBe("miss");
+    expect(shipCellsOn("Your fleet")).toBe(17);
+    expect(score()).toBe("You 0 · Opponent 0");
+    expect(screen.queryByText(/new Pass & Play game/)).toBeNull();
+
+    setLink(d, true);
+    expect(stateAt("Enemy waters", 0, 0)).toBe("hit");
+    expect(stateAt("Your fleet", 9, 9)).toBe("miss");
+    expect(d.wire.sent).toHaveLength(sentBefore);
+
+    shoot(d, 1, 0);
+    expect(d.wire.sent).toHaveLength(sentBefore + 1);
+    expect(movesOf(d, "fire")).toEqual([{ kind: "fire", row: 0, col: 0 }, { kind: "fire", row: 1, col: 0 }]);
+    expect(stateAt("Enemy waters", 1, 0)).toBe("hit");
+  }, GAME);
+
+  it("takes no shot on my own turn while the link is down, and takes it once the link is back", async () => {
+    const d = await inBattle(true); // the host shoots first
+    setLink(d, false);
+    const sounds = audio.oscillators();
+    fireEvent.click(cellIn("Enemy waters", 2, 2));
+    expect(audio.oscillators()).toBe(sounds);
+    expect(stateAt("Enemy waters", 2, 2)).toBe("empty");
+
+    setLink(d, true);
+    expect(movesOf(d, "fire")).toHaveLength(0);
+    shoot(d, 2, 2);
+    expect(movesOf(d, "fire")).toEqual([{ kind: "fire", row: 2, col: 2 }]);
+  }, GAME);
+
+  it("holds the answer to a shot that arrives while the link is down, takes no shot meanwhile, and answers once it is back", async () => {
+    const d = await inBattle(false); // the host shoots first
+    setLink(d, false);
+    send(d, { kind: "fire", row: 9, col: 9 });
+    expect(movesOf(d, "answer")).toHaveLength(0);
+
+    // The shot is waiting for this device's answer, so a shot of its own would be out of order.
+    const sounds = audio.oscillators();
+    fireEvent.click(cellIn("Enemy waters", 0, 0));
+    expect(audio.oscillators()).toBe(sounds);
+    expect(stateAt("Enemy waters", 0, 0)).toBe("empty");
+    expect(movesOf(d, "fire")).toHaveLength(0);
+
+    setLink(d, true);
+    expect(movesOf(d, "answer")).toEqual([{ kind: "answer", row: 9, col: 9, result: "miss" }]);
+    shoot(d, 0, 0);
+    expect(movesOf(d, "fire")).toEqual([{ kind: "fire", row: 0, col: 0 }]);
+  }, GAME);
+
+  it("shows the fleet after a win once the link is back, not into a dead link", async () => {
+    const d = await inBattle(true);
+    THEIR_CELLS.forEach(([row, col], i) => {
+      if (i === THEIR_CELLS.length - 1) {
+        fireEvent.click(cellIn("Enemy waters", row, col));
+        d.fired.push({ row, col });
+        setLink(d, false);
+        send(d, answerFor(d.rival.layout, d.fired, row, col));
+        return;
+      }
+      shoot(d, row, col);
+      theyShoot(d, ...water(i));
+    });
+    expect(resultTitle("Victory — enemy fleet destroyed")).toBeTruthy();
+    expect(movesOf(d, "reveal")).toHaveLength(0);
+    setLink(d, true);
+    expect(movesOf(d, "reveal")).toHaveLength(1);
+  }, GAME);
+
+  it("does not lock in a fleet whose hashing outlasts the link, and locks it in once the link is back", async () => {
     const wire = fakeWire();
-    const view = online(wire, true);
+    const link = { wire, host: true, view: online(wire, true) };
     placeFleet("Your fleet", MINE);
     fireEvent.click(button("Lock in fleet"));
-    await waitFor(() => expect(wire.sent).toHaveLength(1));
+    setLink(link, false);
+    await screen.findByText("Could not lock in the fleet. Try again.");
+    expect(wire.sent).toHaveLength(0);
+    expect(screen.queryByText("Fleet locked in. Waiting for the other player…")).toBeNull();
 
+    setLink(link, true);
+    fireEvent.click(button("Lock in fleet"));
+    await waitFor(() => expect(wire.sent).toHaveLength(1));
+    expect((wire.sent[0] as Sent).move?.kind).toBe("ready");
+  });
+
+  it("asks for no rematch while the link is down, so the request is not lost on the way", async () => {
+    const d = await inBattle(true);
+    shoot(d, 0, 0);
+    setLink(d, false);
+    const sentBefore = d.wire.sent.length;
+    fireEvent.click(button("Restart"));
+    setLink(d, true);
+    expect(d.wire.sent).toHaveLength(sentBefore);
+    expect(screen.queryByText(/rematch/i)).toBeNull();
+    fireEvent.click(button("Restart"));
+    expect(d.wire.sent[sentBefore]).toEqual({ type: "rematch_request", round: 0 });
+  }, GAME);
+
+  it("keeps the ships already placed", () => {
+    const wire = fakeWire();
+    const link = { wire, host: true, view: online(wire, true) };
+    fireEvent.click(cellIn("Your fleet", 0, 0));
+    fireEvent.click(cellIn("Your fleet", 1, 0));
+    setLink(link, false);
+    setLink(link, true);
+    expect(screen.getByText("2/5 placed")).toBeTruthy();
+    expect(stateAt("Your fleet", 0, 4)).toBe("ship"); // the carrier's last cell
+    expect(stateAt("Your fleet", 1, 3)).toBe("ship"); // the battleship's last cell
+    expect(stateAt("Your fleet", 1, 4)).toBe("empty");
+  });
+});
+
+describe("Battleship when the online game is given up", () => {
+  // Index starts a new game (a new key) when the players choose Pass & Play, and says why.
+  const gaveUp = (view: RenderResult) =>
     view.rerender(
       <SettingsProvider>
-        <Battleship onBack={noop} />
+        <Battleship key="here" onBack={noop} gaveUpOnline />
       </SettingsProvider>,
     );
+
+  it("carries on as a new Pass & Play game and says so", async () => {
+    const d = await inBattle(true);
+    shoot(d, 0, 0);
+    gaveUp(d.view);
     expect(screen.getByText("Player 1 — place your fleet")).toBeTruthy();
     expect(screen.getByText(/new Pass & Play game/)).toBeTruthy();
     expect(shipCellsOn("Player 1's fleet")).toBe(0);
-    expect(wire.sent).toHaveLength(1);
-  });
+    expect(score()).toBe("Player 1 0 · Player 2 0");
+    expect(movesOf(d, "fire")).toHaveLength(1);
+  }, GAME);
 
   it("does not show that note in a game that was local from the start", () => {
     local();
@@ -885,12 +1022,7 @@ describe("Battleship when the online game is given up", () => {
   });
 
   it("drops the note once a shot has been fired", () => {
-    const view = online(fakeWire(), true);
-    view.rerender(
-      <SettingsProvider>
-        <Battleship onBack={noop} />
-      </SettingsProvider>,
-    );
+    gaveUp(online(fakeWire(), true));
     placeFleet("Player 1's fleet", MINE);
     fireEvent.click(button("Done"));
     ready();

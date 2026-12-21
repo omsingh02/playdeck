@@ -97,7 +97,8 @@ const Index = () => {
     switch (id) {
       case "tictactoe": return <TicTacToe {...commonProps} />;
       case "connectfour": return <ConnectFour {...commonProps} />;
-      case "battleship": return <Battleship {...commonProps} />;
+      // A Battleship round cannot continue on one device, so "Play here" is a new game under a new key.
+      case "battleship": return <Battleship key={localFallback ? "here" : "link"} {...commonProps} gaveUpOnline={localFallback} />;
       case "reversi": return <Reversi {...commonProps} />;
       case "checkers": return <Checkers {...commonProps} />;
       case "dotsandboxes": return <DotsAndBoxes {...commonProps} />;

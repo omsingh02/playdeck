@@ -38,7 +38,7 @@ Most browser game sites wrap a simple game in accounts, ads, and pop-ups before 
 
 | Game | Mode | Route | What it is |
 |---|---|---|---|
-| **Battleship** | 2 players / Pass & Play | `/play/battleship` | Place your fleet, call coordinates, and sink your opponent's ships |
+| **Battleship** | 2 players / Pass & Play | `/play/battleship` | Place your fleet, call coordinates, and sink your opponent's ships. Online, each fleet is locked in before the first shot and checked against it at the end |
 | **Connect Four** | 2 players / Pass & Play | `/play/connect-four` | Drop discs into the rack and line up four in a row |
 | **Checkers** | 2 players / Pass & Play | `/play/checkers` | Jump, capture, and crown kings on a wooden board |
 | **Reversi** | 2 players / Pass & Play | `/play/reversi` | Sandwich and flip opponent discs to control the board |
