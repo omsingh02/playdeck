@@ -1,4 +1,5 @@
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo } from "react";
+import { loadThemeFonts } from "@/lib/fonts";
 import { getTheme, type GameThemeId } from "@/lib/gameThemes";
 import { cn } from "@/lib/utils";
 
@@ -16,6 +17,10 @@ interface GameShellProps {
  */
 export function GameShell({ themeId, children, className }: GameShellProps) {
   const theme = useMemo(() => getTheme(themeId), [themeId]);
+
+  useEffect(() => {
+    loadThemeFonts(themeId);
+  }, [themeId]);
 
   const cssVars = useMemo(() => {
     const out: Record<string, string> = { ...theme.vars };

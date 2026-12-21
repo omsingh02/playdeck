@@ -14,7 +14,10 @@ describe("index.html", () => {
     for (const p of local) expect(existsSync(`public${p}`), p).toBe(true);
   });
 
-  it("loads every font family the themes name", () => {
+  it("self-hosts every font family the themes name with no Google Fonts link", () => {
+    expect(html).not.toMatch(/fonts\.googleapis|fonts\.gstatic/);
+    const css = readFileSync("src/index.css", "utf8");
+    const lazy = readFileSync("src/lib/fonts.ts", "utf8");
     const families = new Set(
       Object.values(GAME_THEMES)
         .flatMap((t) => [t.headingFont, t.bodyFont])
@@ -22,7 +25,11 @@ describe("index.html", () => {
     );
     families.delete(undefined);
     expect(families.size).toBeGreaterThan(0);
-    for (const f of families) expect(html, f).toContain(`family=${f!.replace(/ /g, "+")}`);
+    for (const f of families) {
+      const slug = f!.toLowerCase().replace(/ /g, "-");
+      expect(existsSync(`public/fonts/${slug}-latin.woff2`), f).toBe(true);
+      expect(css.includes(`/fonts/${slug}-latin.woff2`) || lazy.includes(`/fonts/${slug}-latin.woff2`), f).toBe(true);
+    }
   });
 
   it("names SITE_URL in every absolute site URL", () => {
