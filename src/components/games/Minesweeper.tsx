@@ -4,76 +4,31 @@ import { cn } from "@/lib/utils";
 import { ArrowLeft, Flag } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
-
-const ROWS = 9;
-const COLS = 9;
-const MINES = 10;
-
-type CellState = { mine: boolean; revealed: boolean; flagged: boolean; adjacent: number };
-type Board = CellState[][];
-type GameState = "playing" | "won" | "lost";
-
-function createEmpty(): Board {
-  return Array.from({ length: ROWS }, () =>
-    Array.from({ length: COLS }, () => ({ mine: false, revealed: false, flagged: false, adjacent: 0 }))
-  );
-}
-
-function placeMines(b: Board, sr: number, sc: number): Board {
-  const out = b.map(r => r.map(c => ({ ...c })));
-  let placed = 0;
-  while (placed < MINES) {
-    const r = Math.floor(Math.random() * ROWS);
-    const c = Math.floor(Math.random() * COLS);
-    if (!out[r][c].mine && !(Math.abs(r - sr) <= 1 && Math.abs(c - sc) <= 1)) {
-      out[r][c].mine = true;
-      placed++;
-    }
-  }
-  for (let r = 0; r < ROWS; r++)
-    for (let c = 0; c < COLS; c++) {
-      if (out[r][c].mine) continue;
-      let n = 0;
-      for (let dr = -1; dr <= 1; dr++)
-        for (let dc = -1; dc <= 1; dc++) {
-          const nr = r + dr, nc = c + dc;
-          if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS && out[nr][nc].mine) n++;
-        }
-      out[r][c].adjacent = n;
-    }
-  return out;
-}
-
-function flood(b: Board, r: number, c: number): Board {
-  const out = b.map(row => row.map(cell => ({ ...cell })));
-  const stack: [number, number][] = [[r, c]];
-  while (stack.length) {
-    const [cr, cc] = stack.pop()!;
-    if (cr < 0 || cr >= ROWS || cc < 0 || cc >= COLS) continue;
-    if (out[cr][cc].revealed || out[cr][cc].flagged) continue;
-    out[cr][cc].revealed = true;
-    if (out[cr][cc].adjacent === 0 && !out[cr][cc].mine) {
-      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++)
-        if (dr || dc) stack.push([cr + dr, cc + dc]);
-    }
-  }
-  return out;
-}
+import { useTimeouts } from "@/hooks/useTimeouts";
+import {
+  COLS,
+  createMinesweeperState,
+  minesLeft as calcMinesLeft,
+  revealCell,
+  toggleFlag,
+  type MinesweeperState,
+} from "@/lib/engines/minesweeper";
 
 interface MinesweeperProps { onBack: () => void; }
 
 export function Minesweeper({ onBack }: MinesweeperProps) {
-  const [board, setBoard] = useState<Board>(createEmpty);
-  const [state, setState] = useState<GameState>("playing");
-  const [firstClick, setFirstClick] = useState(true);
+  const [game, setGame] = useState<MinesweeperState>(createMinesweeperState);
   const [flagMode, setFlagMode] = useState(false);
   const [timer, setTimer] = useState(0);
   const [pressed, setPressed] = useState(false);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const longPressRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const movedRef = useRef(false);
+  const timeouts = useTimeouts();
   const { playMove, playWin, playLose, playClick } = useGameEffects();
   useAmbientMusic(true, "tense");
+
+  const { board, status: state, firstClick } = game;
 
   useEffect(() => {
     if (state === "playing" && !firstClick) {
@@ -82,43 +37,46 @@ export function Minesweeper({ onBack }: MinesweeperProps) {
     return () => { if (timerRef.current) clearInterval(timerRef.current); };
   }, [state, firstClick]);
 
-  const flagCount = useMemo(() => board.flat().filter(c => c.flagged).length, [board]);
-  const minesLeft = MINES - flagCount;
+  const minesLeft = useMemo(() => calcMinesLeft(board), [board]);
 
   const reveal = useCallback((r: number, c: number) => {
-    if (state !== "playing") return;
-    let b = board;
-    if (firstClick) { b = placeMines(b, r, c); setFirstClick(false); }
-    const cell = b[r][c];
-    if (cell.revealed || cell.flagged) return;
-    if (cell.mine) {
-      const lost = b.map((row, ri) => row.map((cl, ci) => cl.mine ? { ...cl, revealed: true } : { ...cl, hit: ri === r && ci === c })) as Board;
-      setBoard(lost); setState("lost"); playLose(); return;
-    }
-    const nb = flood(b, r, c);
-    setBoard(nb); playMove();
-    if (nb.flat().filter(c => !c.revealed && !c.mine).length === 0) {
-      setState("won"); playWin();
-    }
-  }, [board, state, firstClick, playMove, playLose, playWin]);
+    setGame((prev) => {
+      const next = revealCell(prev, r, c);
+      if (next === prev) return prev;
+      if (next.status === "lost") playLose();
+      else if (next.status === "won") { playMove(); playWin(); }
+      else playMove();
+      return next;
+    });
+  }, [playMove, playLose, playWin]);
 
   const flag = useCallback((r: number, c: number) => {
-    if (state !== "playing") return;
-    const cell = board[r][c];
-    if (cell.revealed) return;
-    const nb = board.map(row => row.map(c => ({ ...c })));
-    nb[r][c].flagged = !nb[r][c].flagged;
-    setBoard(nb); playClick();
-  }, [board, state, playClick]);
+    setGame((prev) => {
+      const next = toggleFlag(prev, r, c);
+      if (next !== prev) playClick();
+      return next;
+    });
+  }, [playClick]);
 
-  const onPointerDown = (r: number, c: number) => (e: React.PointerEvent) => {
+  const cancelLongPress = () => {
+    if (longPressRef.current !== null) {
+      timeouts.clear(longPressRef.current);
+      longPressRef.current = null;
+    }
+  };
+
+  const onPointerDown = (r: number, c: number) => () => {
     movedRef.current = false;
-    longPressRef.current = setTimeout(() => { flag(r, c); longPressRef.current = null; }, 350);
+    cancelLongPress();
+    longPressRef.current = timeouts.set(() => {
+      longPressRef.current = null;
+      flag(r, c);
+    }, 350);
   };
   const onPointerMove = () => { movedRef.current = true; };
   const onPointerUp = (r: number, c: number) => () => {
-    const wasLong = !longPressRef.current;
-    if (longPressRef.current) { clearTimeout(longPressRef.current); longPressRef.current = null; }
+    const wasLong = longPressRef.current === null;
+    cancelLongPress();
     if (wasLong || movedRef.current) return;
     if (flagMode) flag(r, c);
     else reveal(r, c);
@@ -126,7 +84,10 @@ export function Minesweeper({ onBack }: MinesweeperProps) {
   const onContext = (r: number, c: number) => (e: React.MouseEvent) => { e.preventDefault(); flag(r, c); };
 
   const reset = () => {
-    setBoard(createEmpty()); setState("playing"); setFirstClick(true); setTimer(0); setFlagMode(false);
+    cancelLongPress();
+    setGame(createMinesweeperState());
+    setTimer(0);
+    setFlagMode(false);
   };
 
   const face = state === "lost" ? "💀" : state === "won" ? "😎" : pressed ? "😮" : "🙂";
@@ -174,6 +135,7 @@ export function Minesweeper({ onBack }: MinesweeperProps) {
                   onPointerDown={onPointerDown(r, c)}
                   onPointerMove={onPointerMove}
                   onPointerUp={onPointerUp(r, c)}
+                  onPointerCancel={cancelLongPress}
                   onContextMenu={onContext(r, c)}
                   disabled={state !== "playing"}
                   className={cn(

@@ -97,8 +97,6 @@ export interface PeerSnapshot {
   isHost: boolean;
   connectionQuality: ConnectionQuality;
   lastError: ConnectionError | null;
-  /** Newest message only; use `subscribe` to see every message. */
-  lastMessage: unknown;
 }
 
 const IDLE: PeerSnapshot = {
@@ -107,7 +105,6 @@ const IDLE: PeerSnapshot = {
   isHost: false,
   connectionQuality: "unknown",
   lastError: null,
-  lastMessage: null,
 };
 
 export interface SessionOptions {
@@ -838,7 +835,6 @@ export class PeerSession {
     } else {
       for (const handler of [...this.attached]) this.callHandler(handler, envelope.data);
     }
-    this.set({ lastMessage: envelope.data });
   }
 
   private tick = (): void => {
