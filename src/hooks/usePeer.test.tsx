@@ -20,8 +20,11 @@ vi.mock("peerjs", async () => {
 
 const settle = () =>
   act(async () => {
-    await vi.advanceTimersByTimeAsync(0);
-    for (let i = 0; i < 60; i++) await Promise.resolve();
+    // One turn lets lazy `import("peerjs")` resolve; the next fires FakePeer's timers.
+    for (let i = 0; i < 6; i++) {
+      await vi.advanceTimersByTimeAsync(0);
+      for (let j = 0; j < 20; j++) await Promise.resolve();
+    }
   });
 const advance = (ms: number) =>
   act(async () => {
