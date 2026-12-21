@@ -165,7 +165,7 @@ export function Checkers({ onBack, isOnline = false, isHost = true, sendData, at
                 {winner
                   ? isOnline
                     ? winner === myPlayer
-                      ? "You win! 🎉"
+                      ? "You win!"
                       : "You lose!"
                     : `${COLOUR[winner]} wins!`
                   : "It's a draw!"}

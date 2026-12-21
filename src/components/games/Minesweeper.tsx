@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { ArrowLeft, Flag } from "lucide-react";
+import { ArrowLeft, Bomb, Flag, Meh, Skull, Smile, Trophy } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
 import { useTimeouts } from "@/hooks/useTimeouts";
@@ -90,7 +90,16 @@ export function Minesweeper({ onBack }: MinesweeperProps) {
     setFlagMode(false);
   };
 
-  const face = state === "lost" ? "💀" : state === "won" ? "😎" : pressed ? "😮" : "🙂";
+  const faceIcon =
+    state === "lost" ? (
+      <Skull className="w-6 h-6 text-stone-900" aria-hidden="true" />
+    ) : state === "won" ? (
+      <Trophy className="w-6 h-6 text-amber-700" aria-hidden="true" />
+    ) : pressed ? (
+      <Meh className="w-6 h-6 text-stone-900" aria-hidden="true" />
+    ) : (
+      <Smile className="w-6 h-6 text-stone-900" aria-hidden="true" />
+    );
 
   return (
     <div className="vh-fit flex flex-col items-center justify-center p-3" style={{ paddingTop: "env(safe-area-inset-top)" }}>
@@ -111,7 +120,7 @@ export function Minesweeper({ onBack }: MinesweeperProps) {
             onClick={reset}
             aria-label="New game"
           >
-            {face}
+            {faceIcon}
           </button>
           <div className="ms-led px-2 py-0.5 text-2xl font-bold tabular-nums tracking-widest min-w-[64px] text-center">
             {String(timer).padStart(3, "0")}
@@ -147,7 +156,7 @@ export function Minesweeper({ onBack }: MinesweeperProps) {
                   aria-label={cell.revealed ? (cell.mine ? "mine" : `${num}`) : "hidden"}
                 >
                   {cell.revealed ? (
-                    cell.mine ? <span className="text-base">💣</span> :
+                    cell.mine ? <Bomb className="w-4 h-4 text-stone-900" aria-hidden="true" /> :
                     num > 0 ? <span className={`ms-num-${num}`}>{num}</span> : null
                   ) : cell.flagged ? <Flag className="w-4 h-4 text-red-600 fill-red-600" /> : null}
                 </button>

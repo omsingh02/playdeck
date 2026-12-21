@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Flame } from "lucide-react";
 import { useFeedback } from "@/lib/feedback/useFeedback";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
 import { useTimeouts } from "@/hooks/useTimeouts";
@@ -182,8 +182,9 @@ export function WhackAMole({ onBack }: WhackAMoleProps) {
       </header>
 
       {combo >= 3 && state === "playing" && (
-        <div className="text-center text-amber-300 font-extrabold text-sm tracking-widest animate-pulse">
-          🔥 {combo}× COMBO
+        <div className="text-center text-amber-300 font-extrabold text-sm tracking-widest animate-pulse flex items-center justify-center gap-1">
+          <Flame className="w-4 h-4" aria-hidden="true" />
+          {combo}× COMBO
         </div>
       )}
 

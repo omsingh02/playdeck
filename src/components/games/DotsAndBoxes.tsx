@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, RotateCcw } from "lucide-react";
+import { ArrowLeft, Crown, RotateCcw } from "lucide-react";
 import { useFeedback } from "@/lib/feedback/useFeedback";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
 import { useDuoSession, type MoveEvent } from "@/hooks/useDuoSession";
@@ -256,7 +256,10 @@ function ScoreCard({ color, label, score, active, won }: { color: string; label:
         fontFamily: "Patrick Hand, cursive",
       }}
     >
-      <div className="text-[10px] tracking-[0.15em] font-bold leading-none">{label}{won && " 👑"}</div>
+      <div className="text-[10px] tracking-[0.15em] font-bold leading-none flex items-center justify-center gap-1">
+        {label}
+        {won && <Crown className="w-3 h-3" aria-hidden="true" />}
+      </div>
       <div className="text-3xl font-bold leading-none">{score}</div>
     </div>
   );

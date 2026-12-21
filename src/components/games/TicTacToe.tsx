@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { RotateCcw, Home } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
+import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { useDuoSession, type MoveEvent } from "@/hooks/useDuoSession";
 import { ticTacToe, type TttLine, type TttState } from "@/lib/engines/tictactoe";
 import type { Seat } from "@/lib/engines/types";
@@ -168,6 +169,7 @@ const Tally = ({ count }: { count: number }) => {
 export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, attach }: TicTacToeProps) {
   const [dust, setDust] = useState<{ id: number; x: number; y: number }[]>([]);
   const { playMove, playWin, playLose, playDraw, playClick } = useGameEffects();
+  const reducedMotion = useReducedMotion();
   useAmbientMusic(true, "chill");
   const dustIdRef = useRef(0);
   const dustTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -178,6 +180,7 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, a
   }, []);
 
   const spawnDust = useCallback((index: number) => {
+    if (reducedMotion) return;
     const id = ++dustIdRef.current;
     setDust((d) => [...d, { id, x: index % 3, y: Math.floor(index / 3) }]);
     const timer = setTimeout(() => {
@@ -185,7 +188,7 @@ export function TicTacToe({ onBack, isOnline = false, isHost = true, sendData, a
       setDust((d) => d.filter((p) => p.id !== id));
     }, 700);
     dustTimers.current.add(timer);
-  }, []);
+  }, [reducedMotion]);
 
   // Sound and chalk dust follow every accepted move. The rules live in the engine.
   const onMove = useCallback(

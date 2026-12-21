@@ -235,7 +235,7 @@ describe("Reversi online", () => {
     const guestWire = fakeWire();
     online(guestWire, false);
     playOnline(guestWire, game.steps, 2);
-    expect(screen.getByText("You win! 🎉")).toBeTruthy();
+    expect(screen.getByText("You win!")).toBeTruthy();
   });
 
   it("refuses moves that break the rules", () => {

@@ -137,7 +137,7 @@ export function Reversi({ onBack, isOnline = false, isHost = true, sendData, att
           <p className="text-2xl font-display font-bold animate-bounce-in">
             {winner ? (
               <span className={cn(winner === 1 ? "text-primary text-glow" : "text-accent text-glow-accent")}>
-                {isOnline ? (winner === myPlayer ? "You win! 🎉" : "You lose!") : `Player ${winner} wins!`}
+                {isOnline ? (winner === myPlayer ? "You win!" : "You lose!") : `Player ${winner} wins!`}
               </span>
             ) : (
               <span className="text-muted-foreground">It's a draw!</span>
