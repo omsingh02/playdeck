@@ -44,7 +44,6 @@ interface SnakeProps {
   isOnline?: boolean;
   isHost?: boolean;
   sendData?: <T>(data: T) => void;
-  lastMessage?: unknown;
 }
 
 export function Snake({ onBack }: SnakeProps) {

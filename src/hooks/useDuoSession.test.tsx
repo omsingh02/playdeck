@@ -3,7 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ticTacToe, type TttState } from "@/lib/engines/tictactoe";
 import { dotsAndBoxes, lineKey, type DotsLine, type DotsState, type DotsTally } from "@/lib/engines/dotsandboxes";
-import type { Seat } from "@/lib/engines/types";
+import { isRecord, type DuoEngine, type DuoState, type Seat } from "@/lib/engines/types";
 import { firstSeatOfRound, useDuoSession, type MoveEvent } from "./useDuoSession";
 
 type Who = "host" | "guest";
@@ -623,5 +623,69 @@ describe("useDuoSession: a burst of messages in one render", () => {
 
     expect(Object.keys(hook.result.current.state.lines)).toEqual(["h-0-0"]);
     expect(onMove).not.toHaveBeenCalled();
+  });
+});
+
+describe("scoring", () => {
+  // A game that, like Battleship's fleet reveal, still takes a move once the round has a result.
+  interface NoteState extends DuoState<null> {
+    notes: number;
+  }
+  const noteEngine: DuoEngine<NoteState, null> = {
+    initialState: (first: Seat = 1) => ({ turn: first, outcome: { kind: "playing" }, notes: 0 }),
+    applyMove(state, raw) {
+      if (!isRecord(raw)) return { ok: false, reason: "invalid_move" };
+      if (raw.kind === "note") {
+        if (state.outcome.kind === "playing") return { ok: false, reason: "illegal_move" };
+        const next = { ...state, notes: state.notes + 1 };
+        return { ok: true, state: next, outcome: next.outcome };
+      }
+      if (state.outcome.kind !== "playing") return { ok: false, reason: "game_over" };
+      const outcome: NoteState["outcome"] = raw.kind === "draw" ? { kind: "draw" } : { kind: "win", seat: raw.seat as Seat, line: null };
+      return { ok: true, state: { ...state, outcome }, outcome };
+    },
+  };
+  const local = () => renderHook(() => useDuoSession<NoteState, null>({ engine: noteEngine, isOnline: false, isHost: true }));
+  const play = (hook: ReturnType<typeof local>, fields: Record<string, unknown>) => {
+    let result: ReturnType<typeof hook.result.current.play> | undefined;
+    act(() => {
+      result = hook.result.current.play(fields);
+    });
+    return result as NonNullable<typeof result>;
+  };
+
+  it("counts a win once, even when the game takes more moves after it", () => {
+    const hook = local();
+    // The mover wins; the hook puts the mover's seat on every move.
+    expect(play(hook, { kind: "win" }).ok).toBe(true);
+    expect(hook.result.current.scores).toEqual({ 1: 1, 2: 0, draws: 0 });
+
+    expect(play(hook, { kind: "note" }).ok).toBe(true);
+    expect(play(hook, { kind: "note" }).ok).toBe(true);
+
+    expect(hook.result.current.state.notes).toBe(2);
+    expect(hook.result.current.scores).toEqual({ 1: 1, 2: 0, draws: 0 });
+  });
+
+  it("counts a draw once, even when the game takes more moves after it", () => {
+    const hook = local();
+    play(hook, { kind: "draw" });
+    play(hook, { kind: "note" });
+    expect(hook.result.current.scores).toEqual({ 1: 0, 2: 0, draws: 1 });
+  });
+
+  it("does not score a move the engine refused, and still scores the next round's result", () => {
+    const hook = local();
+    expect(play(hook, { kind: "note" })).toEqual({ ok: false, reason: "illegal_move" });
+    expect(hook.result.current.scores).toEqual({ 1: 0, 2: 0, draws: 0 });
+
+    play(hook, { kind: "win" });
+    play(hook, { kind: "note" });
+    // Rounds alternate who opens, so seat 2 moves first, and wins, in the second round.
+    act(() => hook.result.current.requestRematch());
+    play(hook, { kind: "win" });
+    play(hook, { kind: "note" });
+
+    expect(hook.result.current.scores).toEqual({ 1: 1, 2: 1, draws: 0 });
   });
 });

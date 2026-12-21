@@ -23,7 +23,9 @@ import { Ledger } from "./ledger";
 import {
   isEnvelope,
   isForeignVersionHello,
+  isForeignVersionReject,
   makeEnvelope,
+  protocolVersionFor,
   type Envelope,
   type EnvelopeBody,
   type EnvelopeOf,
@@ -294,7 +296,7 @@ export class PeerSession {
     if (this.snap.status !== "connected" && this.snap.status !== "reconnecting") return;
     const entry = this.ledger.push(data === undefined ? null : data);
     if (this.conn && this.ready) {
-      this.rawSend(this.conn, makeEnvelope(entry.seq, { t: "data", data: entry.data }, this.ledger.lastDelivered));
+      this.rawSend(this.conn, makeEnvelope(entry.seq, { t: "data", data: entry.data }, this.ledger.lastDelivered, this.version()));
     }
   };
 
@@ -392,6 +394,11 @@ export class PeerSession {
     return this.options.game() ?? "unknown";
   }
 
+  /** The envelope version both players must speak for the game being played. */
+  private version(): number {
+    return protocolVersionFor(this.gameId());
+  }
+
   private after(ms: number, fn: () => void): Timer {
     const id = setTimeout(() => {
       this.timers.delete(id);
@@ -445,7 +452,7 @@ export class PeerSession {
   }
 
   private send(conn: ConnLike | null, body: EnvelopeBody): void {
-    this.rawSend(conn, makeEnvelope(this.ledger.nextSeq(), body, this.ledger.lastDelivered));
+    this.rawSend(conn, makeEnvelope(this.ledger.nextSeq(), body, this.ledger.lastDelivered, this.version()));
   }
 
   /** Registers a peer with the server, resolving with the peer or the error type. */
@@ -555,18 +562,21 @@ export class PeerSession {
   private onHostData(conn: ConnLike, raw: unknown): void {
     if (this.quiet.has(conn)) return;
     if (conn === this.conn) {
-      if (isEnvelope(raw)) this.handleEnvelope(raw);
+      if (isEnvelope(raw, this.version())) this.handleEnvelope(raw);
       return;
     }
     if (this.pending.has(conn)) this.onHello(conn, raw);
   }
 
   private onHello(conn: ConnLike, raw: unknown): void {
-    if (isForeignVersionHello(raw)) {
-      this.refuse(conn, "version_mismatch");
+    if (isForeignVersionHello(raw, this.version())) {
+      // Another build. Answer in the version it speaks, or it cannot read why it was refused.
+      const hello = raw as { v: number; game?: unknown };
+      const otherGame = typeof hello.game === "string" && hello.game !== this.gameId();
+      this.refuse(conn, otherGame ? "other_game" : "version_mismatch", hello.v);
       return;
     }
-    if (!isEnvelope(raw) || raw.t !== "hello") {
+    if (!isEnvelope(raw, this.version()) || raw.t !== "hello") {
       this.dropPending(conn, true);
       return;
     }
@@ -596,9 +606,9 @@ export class PeerSession {
     if (close) this.closeConn(conn);
   }
 
-  private refuse(conn: ConnLike, reason: RejectReason): void {
+  private refuse(conn: ConnLike, reason: RejectReason, version: number = this.version()): void {
     this.dropPending(conn, false);
-    this.rawSend(conn, makeEnvelope(0, { t: "reject", reason }));
+    this.rawSend(conn, makeEnvelope(0, { t: "reject", reason }, undefined, version));
     this.refusing.add(conn);
     this.after(TIMING.refuseCloseMs, () => {
       this.refusing.delete(conn);
@@ -667,7 +677,13 @@ export class PeerSession {
   }
 
   private onGuestData(conn: ConnLike, raw: unknown): void {
-    if (conn !== this.conn || this.quiet.has(conn) || !isEnvelope(raw)) return;
+    if (conn !== this.conn || this.quiet.has(conn)) return;
+    if (!this.ready && isForeignVersionReject(raw, this.version())) {
+      // The host is on another version and says so in its own.
+      this.fail("version_mismatch");
+      return;
+    }
+    if (!isEnvelope(raw, this.version())) return;
     if (this.ready) {
       this.handleEnvelope(raw);
       return;
@@ -789,7 +805,7 @@ export class PeerSession {
     this.set({ status: "connected", connectionQuality: "good", lastError: null });
     this.heartbeat = this.after(TIMING.tickMs, this.tick);
     for (const message of this.ledger.unacknowledged()) {
-      this.rawSend(this.conn, makeEnvelope(message.seq, { t: "data", data: message.data }, this.ledger.lastDelivered));
+      this.rawSend(this.conn, makeEnvelope(message.seq, { t: "data", data: message.data }, this.ledger.lastDelivered, this.version()));
     }
   }
 
