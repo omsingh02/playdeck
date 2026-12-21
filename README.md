@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="docs/banner.png" alt="Playdeck — Ten classic games. One 4-letter code." width="880" />
+  <img src="docs/banner.png" alt="Playdeck: ten classic games and one 4-letter code" width="880" />
 </p>
 
 <p align="center">
   <b>Ten classic browser games. Six for two players, four solo.</b><br />
-  Share a four-letter code and play directly browser-to-browser — no account, no install, no game server.
+  Share a four-letter code and play browser to browser with no account, no install, and no game server.
 </p>
 
 <p align="center">
@@ -28,32 +28,32 @@
 
 ## Why Playdeck
 
-Most browser game sites wrap a simple game in accounts, ads, and pop-ups before you can make a first move. Playdeck opens straight onto the board:
+Playdeck opens straight onto the board without accounts, ads, or pop-ups.
 
-- **One 4-letter code to play together.** Host a room, share the invite link or 4-letter code, and connect over WebRTC. Every two-player game also works offline in **Pass & Play**.
-- **Ten distinct themes, zero accounts.** Each game has its own board surface, palette, synthesized sound effects, optional ambient music, and haptics. Settings stay in your browser (`localStorage`).
-- **Lightweight static app.** Runs entirely in the browser with no backend database or analytics code.
+- Share one four-letter code to play over WebRTC. Every two-player game also runs offline on one screen in Pass & Play.
+- Each game has its own board theme, synthesized Web Audio sound effects, optional ambient music, and haptics. Settings and high scores live in `localStorage`.
+- The app ships as a static bundle with no backend database and no analytics code. All ten font families are self-hosted Latin WOFF2 subsets under SIL OFL 1.1 (`public/fonts/LICENSES.md`).
 
 ## The games
 
-| Game | Mode | Route | What it is |
+| Game | Mode | Route | Notes |
 |---|---|---|---|
-| **Battleship** | 2 players / Pass & Play | `/play/battleship` | Place your fleet, call coordinates, and sink your opponent's ships. Online, each fleet is locked in before the first shot and checked against it at the end |
-| **Connect Four** | 2 players / Pass & Play | `/play/connect-four` | Drop discs into the rack and line up four in a row |
-| **Checkers** | 2 players / Pass & Play | `/play/checkers` | Jump, capture, and crown kings on a wooden board |
-| **Reversi** | 2 players / Pass & Play | `/play/reversi` | Sandwich and flip opponent discs to control the board |
-| **Tic Tac Toe** | 2 players / Pass & Play | `/play/tic-tac-toe` | Three in a row on a schoolyard chalkboard |
-| **Dots & Boxes** | 2 players / Pass & Play | `/play/dots-and-boxes` | Draw lines on notebook paper and close squares to score |
-| **Snake** | Solo | `/play/snake` | Eat, grow, and avoid your tail as speed increases |
-| **Simon Says** | Solo | `/play/simon-says` | Watch the tones and repeat longer sequences |
-| **Minesweeper** | Solo | `/play/minesweeper` | Read the numbers, flag mines, and clear the grid |
-| **Whack-a-Mole** | Solo | `/play/whack-a-mole` | Thirty seconds, nine holes, and a combo counter |
+| Battleship | 2 players / Pass & Play | `/play/battleship` | Online play uses protocol version 2 with SHA-256 fleet commitments verified after the round ends |
+| Connect Four | 2 players / Pass & Play | `/play/connect-four` | Seven columns with validated drops, win detection, and keyboard play |
+| Checkers | 2 players / Pass & Play | `/play/checkers` | Forced capture, multi-jump continuation, promotion ends turn, and a 40-move no-progress draw |
+| Reversi | 2 players / Pass & Play | `/play/reversi` | Disc flipping, automatic pass when no legal move exists, and validated remote moves |
+| Tic Tac Toe | 2 players / Pass & Play | `/play/tic-tac-toe` | Three in a row on a chalkboard with consent rematch and alternating first move |
+| Dots & Boxes | 2 players / Pass & Play | `/play/dots-and-boxes` | Five-by-five dot grid with 24 px SVG hitboxes and keyboard line drawing |
+| Snake | Solo | `/play/snake` | Twenty-by-twenty grid, two-step input queue, monotonic speed schedule, full-board win |
+| Simon Says | Solo | `/play/simon-says` | Growing pad sequence with keyboard support and tracked timers |
+| Minesweeper | Solo | `/play/minesweeper` | Nine-by-nine grid with 10 mines and a safe 3x3 opening click; flagged first click does not consume the opener |
+| Whack-a-Mole | Solo | `/play/whack-a-mole` | Thirty seconds, nine holes, and combo breaks when an untouched mole expires |
 
 ## Screenshots
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="docs/screenshots/lobby.webp" alt="2-player room lobby with 4-letter code" /><br /><sub>Host lobby &amp; 4-letter code</sub></td>
+    <td align="center" width="33%"><img src="docs/screenshots/lobby.webp" alt="Two-player room lobby with 4-letter code" /><br /><sub>Host lobby and 4-letter code</sub></td>
     <td align="center" width="33%"><img src="docs/screenshots/connect-four.webp" alt="Connect Four board" /><br /><sub>Connect Four</sub></td>
     <td align="center" width="33%"><img src="docs/screenshots/tictactoe.webp" alt="Chalkboard Tic Tac Toe" /><br /><sub>Tic Tac Toe</sub></td>
   </tr>
@@ -68,12 +68,12 @@ Most browser game sites wrap a simple game in accounts, ads, and pop-ups before 
 
 ```mermaid
 flowchart LR
-  H["Host browser<br/>generates 4-letter code"] <-->|"1. Signaling (PeerJS)"| S["PeerJS server +<br/>Google STUN"]
-  G["Guest browser<br/>enters code or opens link"] <-->|"2. Offer / answer + ICE"| S
-  H <==>|"3. Direct WebRTC DataChannel<br/>moves &amp; state sync"| G
+  H["Host browser<br/>creates playdeck-XXXX"] <-->|"1. Signaling (PeerJS)"| S["PeerJS server +<br/>Google STUN"]
+  G["Guest browser<br/>enters 4-letter code"] <-->|"2. Offer / answer + ICE"| S
+  H <==>|"3. Direct WebRTC DataChannel<br/>versioned envelopes"| G
 ```
 
-The host registers its four-letter code with PeerJS's public signaling server, and Google STUN servers help both browsers resolve their public addresses. Once the handshake completes, game moves flow directly between the two browsers over a WebRTC DataChannel.
+The host registers a namespaced `playdeck-XXXX` room ID with PeerJS's signaling server (configurable via `VITE_PEER_*` variables in `.env.example`), and Google STUN servers assist ICE negotiation. After the handshake verifies game ID and protocol version, moves travel directly between the two browsers inside ordered, acknowledged envelopes (`src/lib/net/protocol.ts`, `src/lib/net/session.ts`). A room seats one guest and refuses additional joiners with `Room is full`. PeerJS loads lazily only when a lobby opens.
 
 ## Run locally
 
@@ -84,22 +84,26 @@ npm install
 npm run dev    # http://localhost:8080
 ```
 
-The dev server binds to all interfaces (`vite.config.ts`), so a phone on the same Wi-Fi network can open it directly to test two-player games.
+The dev server binds to all interfaces (`vite.config.ts`) so a phone on the same Wi-Fi network can test two-player games.
 
 | Command | Purpose |
 |---|---|
-| `npm test` | Run Vitest checks (`head.test.ts`, `registry.test.ts`) offline |
-| `npx tsc -p tsconfig.app.json --noEmit` | Typecheck `src/` |
-| `npm run build` | Build production static bundle into `dist/` |
-| `npm run lint` | Run ESLint across the repository |
+| `npm test` | Run Vitest unit and component tests (44 files, 1229 tests) |
+| `npm run typecheck` | Run `tsc -p tsconfig.app.json --noEmit` |
+| `npm run lint` | Run ESLint with `--max-warnings 0` |
+| `npm run build` | Build the static production bundle into `dist/` |
+| `node scripts/check-size.mjs` | Check entry JS gzip size against the 125 KiB CI ceiling |
+| `npm run build:e2e && npm run test:e2e` | Run Playwright E2E and axe checks against `scripts/peer-server.mjs` |
 
 ## Limits
 
-- **Strict NATs:** Two-player mode requires internet access for signaling and STUN; no TURN relay is configured, so devices behind symmetric/strict NATs may fall back to **Pass & Play**.
-- **Room codes:** A four-letter code is an invite, not an access token — connecting to an active room replaces the current guest (`setupConnection` in `src/hooks/usePeer.ts`).
-- **Static hosting:** Direct visits to `/play/<slug>` require SPA fallback routing to `index.html`.
-- **Fonts:** Web fonts load from Google Fonts in `index.html`.
+- Strict NATs: two-player mode has no TURN relay configured by default, so devices behind symmetric or strict NATs can fall back to Pass & Play. You can supply `VITE_TURN_*` variables in `.env.example` if you run a relay.
+- Public signaling: by default, signaling uses PeerJS's shared public server (`0.peerjs.com`). Override it with `VITE_PEER_HOST`, `VITE_PEER_PORT`, `VITE_PEER_PATH`, and `VITE_PEER_SECURE`.
+- Battleship link drops: if the connection drops mid-round, Battleship holds the round on screen until the link returns; switching to Pass & Play starts a new game because the opponent's fleet stays on their device.
+- Static hosting: direct visits to `/play/<slug>` require SPA fallback routing to `index.html`.
+- TypeScript strictness: `tsconfig.app.json` currently keeps `strict: false` as tracked technical debt.
+- Entry bundle: lazy-loading PeerJS reduced the entry JS chunk from 139.29 kB gzip to 113.16 KiB gzip (`scripts/check-size.mjs`), above the 100 kB target due to React, React Router, and Radix UI remaining in the entry bundle.
 
 ## License
 
-[MIT](LICENSE) — Copyright (c) 2026 Om Singh
+[MIT](LICENSE), Copyright (c) 2026 Om Singh
