@@ -14,10 +14,7 @@ export interface UsePeerReturn extends PeerSnapshot {
   joinGame: (code: string) => void;
   sendData: (data: unknown) => void;
   disconnect: () => void;
-  /**
-   * Every message from the other player, in order, exactly once. Prefer this to
-   * `lastMessage`, which only mirrors the newest message and can skip a burst.
-   */
+  /** Every message from the other player, in order, exactly once. */
   subscribe: (handler: (data: unknown) => void) => () => void;
   /**
    * For a game board. Same stream as `subscribe`, but anything that arrived

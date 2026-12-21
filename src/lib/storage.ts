@@ -32,3 +32,17 @@ export function safeGetNumber(key: string, fallback = 0): number {
   const n = Number(raw);
   return Number.isSafeInteger(n) ? n : fallback;
 }
+
+/**
+ * Compares `score` against the stored high score, saves it only when strictly
+ * higher, and returns the resulting best score. Reads live storage so a stale
+ * render closure can never overwrite a higher score from an earlier round.
+ */
+export function recordHighScore(key: string, score: number): number {
+  const stored = safeGetNumber(key);
+  if (Number.isSafeInteger(score) && score > stored) {
+    safeSet(key, String(score));
+    return score;
+  }
+  return stored;
+}

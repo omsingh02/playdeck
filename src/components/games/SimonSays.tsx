@@ -1,10 +1,19 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
 import { useFeedback } from "@/lib/feedback/useFeedback";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
-import { safeGetNumber, safeSet } from "@/lib/storage";
+import { useTimeouts } from "@/hooks/useTimeouts";
+import { recordHighScore, safeGetNumber } from "@/lib/storage";
 import { cssVars } from "@/lib/css";
+import {
+  createSimonState,
+  finishShowing,
+  pressSimon,
+  sequenceSpeedMs,
+  startSimon,
+  type SimonState,
+} from "@/lib/engines/simon";
 
 interface SimonSaysProps { onBack: () => void; }
 
@@ -15,18 +24,17 @@ const PADS = [
   { name: "blue",   color: "#3b82f6", lit: "#93c5fd", freq: 207.65 },
 ];
 
-type GameState = "idle" | "showing" | "input" | "gameover";
-
 export function SimonSays({ onBack }: SimonSaysProps) {
   useAmbientMusic(true, "chill");
-  const [sequence, setSequence] = useState<number[]>([]);
-  const [playerIdx, setPlayerIdx] = useState(0);
+  const [game, setGame] = useState<SimonState>(createSimonState);
   const [active, setActive] = useState<number | null>(null);
-  const [state, setState] = useState<GameState>("idle");
-  const [score, setScore] = useState(0);
   const [highScore, setHighScore] = useState(() => safeGetNumber("simon-highscore"));
-  const [strict, setStrict] = useState(false);
+  const gameRef = useRef(game);
+  gameRef.current = game;
+  const timeouts = useTimeouts();
   const { audio, vibrate } = useFeedback();
+
+  const { status: state, score } = game;
 
   const tone = useCallback((freq: number, dur = 0.32, fail = false) => {
     try {
@@ -56,49 +64,56 @@ export function SimonSays({ onBack }: SimonSaysProps) {
     } catch { /* noop */ }
   }, [audio]);
 
-  const flash = useCallback((i: number, dur = 380) => new Promise<void>((res) => {
-    setActive(i); tone(PADS[i].freq, dur / 1000);
-    setTimeout(() => { setActive(null); setTimeout(res, 130); }, dur);
-  }), [tone]);
+  const flashPad = useCallback((i: number, dur: number, onDone?: () => void) => {
+    setActive(i);
+    tone(PADS[i].freq, dur / 1000);
+    timeouts.set(() => {
+      setActive(null);
+      if (onDone) timeouts.set(onDone, 130);
+    }, dur);
+  }, [tone, timeouts]);
 
-  const showSequence = useCallback(async (seq: number[]) => {
-    setState("showing");
-    await new Promise(r => setTimeout(r, 600));
-    const speed = Math.max(180, 420 - seq.length * 12);
-    for (const i of seq) await flash(i, speed);
-    setState("input"); setPlayerIdx(0);
-  }, [flash]);
+  const showSequence = useCallback((seq: number[]) => {
+    const speed = sequenceSpeedMs(seq.length);
+    const playAt = (idx: number) => {
+      if (idx >= seq.length) {
+        const next = finishShowing(gameRef.current);
+        gameRef.current = next;
+        setGame(next);
+        return;
+      }
+      flashPad(seq[idx], speed, () => playAt(idx + 1));
+    };
+    timeouts.set(() => playAt(0), 600);
+  }, [flashPad, timeouts]);
 
   const start = useCallback(() => {
-    const first = [Math.floor(Math.random() * 4)];
-    setSequence(first); setScore(0); setPlayerIdx(0);
-    showSequence(first);
-  }, [showSequence]);
+    timeouts.clearAll();
+    setActive(null);
+    const next = startSimon();
+    gameRef.current = next;
+    setGame(next);
+    showSequence(next.sequence);
+  }, [timeouts, showSequence]);
 
   const press = useCallback((i: number) => {
-    if (state !== "input") return;
-    flash(i, 220);
-    if (i !== sequence[playerIdx]) {
+    const current = gameRef.current;
+    if (current.status !== "input") return;
+    flashPad(i, 220);
+    const { state: next, correct, roundCleared } = pressSimon(current, i);
+    gameRef.current = next;
+    setGame(next);
+    if (!correct) {
       tone(110, 0.7, true);
-      setState("gameover");
       vibrate([100, 50, 100]);
       return;
     }
     vibrate(8);
-    const ni = playerIdx + 1;
-    if (ni >= sequence.length) {
-      const newScore = sequence.length;
-      setScore(newScore);
-      if (newScore > highScore) {
-        setHighScore(newScore);
-        safeSet("simon-highscore", String(newScore));
-      }
-      setTimeout(() => {
-        const next = [...sequence, Math.floor(Math.random() * 4)];
-        setSequence(next); showSequence(next);
-      }, 700);
-    } else setPlayerIdx(ni);
-  }, [state, sequence, playerIdx, flash, tone, vibrate, highScore, showSequence]);
+    if (roundCleared) {
+      setHighScore(recordHighScore("simon-highscore", next.score));
+      timeouts.set(() => showSequence(next.sequence), 700);
+    }
+  }, [flashPad, tone, vibrate, timeouts, showSequence]);
 
   // Quadrant paths
   const quad = (i: number) => {
@@ -140,6 +155,7 @@ export function SimonSays({ onBack }: SimonSaysProps) {
                   cursor: state === "input" ? "pointer" : "default",
                   pointerEvents: state === "input" ? "auto" : "none",
                 })}
+                aria-label={p.name}
                 onPointerDown={() => press(i)}
               />
             ))}

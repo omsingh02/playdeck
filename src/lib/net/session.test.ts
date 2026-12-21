@@ -483,13 +483,6 @@ describe("messages", () => {
     expect(guestGot).toEqual(Array.from({ length: 50 }, (_, m) => ({ m })));
   });
 
-  it("keeps lastMessage as a mirror of the newest message only", async () => {
-    const { host, guest } = await connectPair();
-    for (let i = 0; i < 5; i++) guest.sendData(i);
-    await drain();
-    expect(host.getSnapshot().lastMessage).toBe(4);
-  });
-
   it("delivers a replayed sequence number once", async () => {
     const { host, guest } = await connectPair();
     const got = record(host);
@@ -798,7 +791,7 @@ describe("lifecycle", () => {
     await drain();
     expect(guest.getSnapshot().lastError).not.toBeNull();
     guest.disconnect();
-    expect(guest.getSnapshot()).toMatchObject({ status: "disconnected", peerId: null, isHost: false, lastError: null, lastMessage: null });
+    expect(guest.getSnapshot()).toMatchObject({ status: "disconnected", peerId: null, isHost: false, lastError: null });
   });
 
   it("notifies listeners only when something changed", async () => {

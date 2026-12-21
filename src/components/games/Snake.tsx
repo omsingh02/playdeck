@@ -1,9 +1,22 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
-import { Home, RotateCcw, Trophy, Play, Pause, Gauge } from "lucide-react";
+import { Home, RotateCcw, Trophy, Play, Gauge } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
-import { safeGetNumber, safeSet } from "@/lib/storage";
+import { recordHighScore, safeGetNumber } from "@/lib/storage";
+import {
+  DIRS,
+  GRID,
+  INITIAL_TICK_MS,
+  MIN_TICK_MS,
+  createSnakeState,
+  enqueueDir,
+  step,
+  tickMsForScore,
+  type Dir,
+  type Pos,
+  type SnakeState,
+} from "@/lib/engines/snake";
 
 /**
  * Snake — Nokia LCD edition.
@@ -15,54 +28,25 @@ import { safeGetNumber, safeSet } from "@/lib/storage";
  * - Score = segmented LCD digits
  */
 
-const GRID = 20;
-const INITIAL_TICK_MS = 170;
-const MIN_TICK_MS = 65;
-const SPEED_STEP_MS = 4;
-
-type Pos = { r: number; c: number };
-type Dir = "up" | "down" | "left" | "right";
-
-const DIRS: Record<Dir, Pos> = {
-  up: { r: -1, c: 0 },
-  down: { r: 1, c: 0 },
-  left: { r: 0, c: -1 },
-  right: { r: 0, c: 1 },
-};
-const OPPOSITE: Record<Dir, Dir> = { up: "down", down: "up", left: "right", right: "left" };
-
-function randomFood(snake: Pos[]): Pos {
-  let pos: Pos;
-  do {
-    pos = { r: Math.floor(Math.random() * GRID), c: Math.floor(Math.random() * GRID) };
-  } while (snake.some((s) => s.r === pos.r && s.c === pos.c));
-  return pos;
-}
+type ViewState = "idle" | "playing" | "paused" | "over" | "won";
 
 interface SnakeProps {
   onBack: () => void;
-  isOnline?: boolean;
-  isHost?: boolean;
-  sendData?: <T>(data: T) => void;
 }
 
 export function Snake({ onBack }: SnakeProps) {
   const [highScore, setHighScore] = useState(() => safeGetNumber("snake-highscore"));
   const [score, setScore] = useState(0);
-  const [gameState, setGameState] = useState<"idle" | "playing" | "paused" | "over">("idle");
+  const [gameState, setGameState] = useState<ViewState>("idle");
   const [, forceRender] = useState(0);
 
-  const { playMove, playLose } = useGameEffects();
+  const { playMove, playWin, playLose } = useGameEffects();
   useAmbientMusic(gameState === "playing", "upbeat");
 
   // Mutable game state (kept out of React to avoid re-render per tick)
-  const snakeRef = useRef<Pos[]>([]);
-  const foodRef = useRef<Pos>({ r: 0, c: 0 });
-  const dirRef = useRef<Dir>("right");
-  const queueRef = useRef<Dir[]>([]);
+  const engineRef = useRef<SnakeState>(createSnakeState());
   const speedRef = useRef(INITIAL_TICK_MS);
-  const scoreRef = useRef(0);
-  const stateRef = useRef<"idle" | "playing" | "paused" | "over">("idle");
+  const stateRef = useRef<ViewState>("idle");
   const lastTickRef = useRef<number>(0);
   const prevSnakeRef = useRef<Pos[]>([]); // for interpolation
   const particlesRef = useRef<{ x: number; y: number; vx: number; vy: number; life: number }[]>([]);
@@ -73,25 +57,16 @@ export function Snake({ onBack }: SnakeProps) {
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   stateRef.current = gameState;
-  scoreRef.current = score;
 
   const reset = useCallback(() => {
-    const s: Pos[] = [
-      { r: 10, c: 10 },
-      { r: 10, c: 9 },
-      { r: 10, c: 8 },
-    ];
-    snakeRef.current = s;
-    prevSnakeRef.current = s.map((p) => ({ ...p }));
-    foodRef.current = randomFood(s);
-    dirRef.current = "right";
-    queueRef.current = [];
+    const initial = createSnakeState();
+    engineRef.current = initial;
+    prevSnakeRef.current = initial.snake.map((p) => ({ ...p }));
     speedRef.current = INITIAL_TICK_MS;
     particlesRef.current = [];
     shakeRef.current = 0;
     flashRef.current = 0;
     setScore(0);
-    scoreRef.current = 0;
   }, []);
 
   const startGame = useCallback(() => {
@@ -112,51 +87,38 @@ export function Snake({ onBack }: SnakeProps) {
   }, []);
 
   const queueDir = useCallback((next: Dir) => {
-    const last = queueRef.current.length > 0 ? queueRef.current[queueRef.current.length - 1] : dirRef.current;
-    if (next === last || next === OPPOSITE[last]) return;
-    if (queueRef.current.length < 2) queueRef.current.push(next);
+    engineRef.current = enqueueDir(engineRef.current, next);
   }, []);
 
-  const die = useCallback(() => {
-    shakeRef.current = 1;
-    playLose();
-    if (scoreRef.current > highScore) {
-      setHighScore(scoreRef.current);
-      safeSet("snake-highscore", String(scoreRef.current));
+  const finishGame = useCallback((outcome: "over" | "won") => {
+    if (outcome === "over") {
+      shakeRef.current = 1;
+      playLose();
+    } else {
+      playWin();
     }
-    setGameState("over");
-  }, [highScore, playLose]);
+    const best = recordHighScore("snake-highscore", engineRef.current.score);
+    setHighScore(best);
+    setGameState(outcome);
+  }, [playLose, playWin]);
 
   // Tick (game logic)
   const tick = useCallback(() => {
-    if (queueRef.current.length > 0) {
-      const next = queueRef.current.shift()!;
-      if (next !== OPPOSITE[dirRef.current]) dirRef.current = next;
-    }
-    const dir = DIRS[dirRef.current];
-    const snake = snakeRef.current;
-    prevSnakeRef.current = snake.map((p) => ({ ...p }));
-    const head = { r: snake[0].r + dir.r, c: snake[0].c + dir.c };
+    const prev = engineRef.current;
+    prevSnakeRef.current = prev.snake.map((p) => ({ ...p }));
+    const { state: next, ate } = step(prev);
+    engineRef.current = next;
 
-    // Wall
-    if (head.r < 0 || head.r >= GRID || head.c < 0 || head.c >= GRID) return die();
-    // Self
-    for (let i = 0; i < snake.length - 1; i++) {
-      if (snake[i].r === head.r && snake[i].c === head.c) return die();
+    if (next.status === "over") {
+      finishGame("over");
+      return;
     }
-
-    const ate = head.r === foodRef.current.r && head.c === foodRef.current.c;
-    const newSnake: Pos[] = [head, ...(ate ? snake : snake.slice(0, -1))];
-    snakeRef.current = newSnake;
 
     if (ate) {
-      const newScore = scoreRef.current + 1;
-      scoreRef.current = newScore;
-      setScore(newScore);
-      speedRef.current = Math.max(MIN_TICK_MS, INITIAL_TICK_MS - newScore * SPEED_STEP_MS);
-      foodRef.current = randomFood(newSnake);
+      setScore(next.score);
+      speedRef.current = tickMsForScore(next.score);
       flashRef.current = 1;
-      // particles
+      const head = next.snake[0];
       const c = canvasRef.current;
       if (c) {
         const cell = c.width / GRID;
@@ -168,9 +130,13 @@ export function Snake({ onBack }: SnakeProps) {
           particlesRef.current.push({ x: cx, y: cy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1 });
         }
       }
+      if (next.status === "won") {
+        finishGame("won");
+        return;
+      }
       playMove();
     }
-  }, [playMove, die]);
+  }, [playMove, finishGame]);
 
   // Render loop (rAF, decoupled from tick)
   useEffect(() => {
@@ -239,20 +205,22 @@ export function Snake({ onBack }: SnakeProps) {
       }
 
       // food (pulsating square — classic Nokia pixel)
-      const food = foodRef.current;
-      const pulse = 0.85 + Math.sin(now / 180) * 0.1;
-      const fSize = cell * 0.78 * pulse;
-      const fx = food.c * cell + (cell - fSize) / 2;
-      const fy = food.r * cell + (cell - fSize) / 2;
-      ctx.fillStyle = "#1a2e05";
-      ctx.fillRect(fx, fy, fSize, fSize);
-      // inner highlight (Nokia 3-pixel food)
-      ctx.fillStyle = "#365314";
-      const inner = fSize * 0.3;
-      ctx.fillRect(fx + inner, fy + inner, fSize - inner * 2, fSize - inner * 2);
+      const food = engineRef.current.food;
+      if (food) {
+        const pulse = 0.85 + Math.sin(now / 180) * 0.1;
+        const fSize = cell * 0.78 * pulse;
+        const fx = food.c * cell + (cell - fSize) / 2;
+        const fy = food.r * cell + (cell - fSize) / 2;
+        ctx.fillStyle = "#1a2e05";
+        ctx.fillRect(fx, fy, fSize, fSize);
+        // inner highlight (Nokia 3-pixel food)
+        ctx.fillStyle = "#365314";
+        const inner = fSize * 0.3;
+        ctx.fillRect(fx + inner, fy + inner, fSize - inner * 2, fSize - inner * 2);
+      }
 
       // snake (interpolated)
-      const snake = snakeRef.current;
+      const snake = engineRef.current.snake;
       const prev = prevSnakeRef.current;
       ctx.fillStyle = "#1a2e05";
       for (let i = 0; i < snake.length; i++) {
@@ -271,7 +239,7 @@ export function Snake({ onBack }: SnakeProps) {
         const p = prev[0] ?? cur;
         const ix = (p.c + (cur.c - p.c) * t) * cell;
         const iy = (p.r + (cur.r - p.r) * t) * cell;
-        const d = DIRS[dirRef.current];
+        const d = DIRS[engineRef.current.dir];
         ctx.fillStyle = "#9bbe5b";
         const ePad = cell * 0.22;
         const eSize = Math.max(2, cell * 0.14);
@@ -341,7 +309,7 @@ export function Snake({ onBack }: SnakeProps) {
         queueDir("right");
       } else if (k === " " || k === "enter") {
         e.preventDefault();
-        if (stateRef.current === "idle" || stateRef.current === "over") startGame();
+        if (stateRef.current === "idle" || stateRef.current === "over" || stateRef.current === "won") startGame();
         else togglePause();
       } else if (k === "p") {
         togglePause();
@@ -455,13 +423,15 @@ export function Snake({ onBack }: SnakeProps) {
                   }}
                 >
                   <p className="text-xs sm:text-sm mb-3">
-                    {gameState === "over"
-                      ? `GAME OVER`
+                    {gameState === "won"
+                      ? "YOU WIN!"
+                      : gameState === "over"
+                      ? "GAME OVER"
                       : gameState === "paused"
                       ? "PAUSED"
                       : "READY?"}
                   </p>
-                  {gameState === "over" && (
+                  {(gameState === "over" || gameState === "won") && (
                     <p className="text-[10px] mb-3 opacity-80">
                       {score === highScore && score > 0 ? "NEW BEST!" : `SCORE ${score}`}
                     </p>
@@ -473,7 +443,7 @@ export function Snake({ onBack }: SnakeProps) {
                     style={{ fontFamily: "'Press Start 2P', monospace", fontSize: 10 }}
                   >
                     <Play className="w-3 h-3" />
-                    {gameState === "over" ? "REPLAY" : gameState === "paused" ? "RESUME" : "START"}
+                    {gameState === "over" || gameState === "won" ? "REPLAY" : gameState === "paused" ? "RESUME" : "START"}
                   </Button>
                 </div>
               </div>
@@ -507,7 +477,7 @@ export function Snake({ onBack }: SnakeProps) {
           <DpadBtn
             label={gameState === "playing" ? "❚❚" : "▶"}
             onPress={() => {
-              if (gameState === "idle" || gameState === "over") startGame();
+              if (gameState === "idle" || gameState === "over" || gameState === "won") startGame();
               else togglePause();
             }}
             center

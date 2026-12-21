@@ -3,7 +3,8 @@ import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
 import { useFeedback } from "@/lib/feedback/useFeedback";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
-import { safeGetNumber, safeSet } from "@/lib/storage";
+import { useTimeouts } from "@/hooks/useTimeouts";
+import { recordHighScore, safeGetNumber } from "@/lib/storage";
 
 interface WhackAMoleProps { onBack: () => void; }
 
@@ -24,20 +25,24 @@ export function WhackAMole({ onBack }: WhackAMoleProps) {
   const [highScore, setHighScore] = useState(() => safeGetNumber("whackamole-highscore"));
   const [combo, setCombo] = useState(0);
 
+  const stateRef = useRef<GameState>("idle");
   const scoreRef = useRef(0);
   const comboRef = useRef(0);
+  const activeRef = useRef<Map<number, number>>(new Map());
+  const moleTokenRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const spawnRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const endRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const timeouts = useTimeouts();
   const { audio, vibrate } = useFeedback();
   const startedAtRef = useRef(0);
   const popupIdRef = useRef(0);
 
   const cleanup = useCallback(() => {
-    if (timerRef.current) clearInterval(timerRef.current);
-    if (spawnRef.current) clearTimeout(spawnRef.current);
-    if (endRef.current) clearTimeout(endRef.current);
-  }, []);
+    if (timerRef.current !== null) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    timeouts.clearAll();
+  }, [timeouts]);
 
   const playBonk = useCallback(() => {
     try {
@@ -72,76 +77,91 @@ export function WhackAMole({ onBack }: WhackAMoleProps) {
   }, [audio]);
 
   const spawnLoop = useCallback(() => {
-    if (state !== "playing") return;
+    if (stateRef.current !== "playing") return;
     const elapsed = (Date.now() - startedAtRef.current) / 1000;
     const speed = Math.max(380, 1100 - elapsed * 30);
     const showTime = Math.max(420, 950 - elapsed * 18);
     const burst = elapsed > 15 && Math.random() < 0.25 ? 2 : 1;
 
-    setActive(prev => {
-      const next = new Set(prev);
-      for (let i = 0; i < burst; i++) {
-        const empties = Array.from({ length: HOLES }, (_, h) => h).filter(h => !next.has(h));
-        if (empties.length === 0) break;
-        const hole = empties[Math.floor(Math.random() * empties.length)];
-        next.add(hole);
-        setTimeout(() => {
-          setActive(p => { const n = new Set(p); n.delete(hole); return n; });
-          // missed combo break if untouched
-        }, showTime);
-      }
-      return next;
-    });
-
-    spawnRef.current = setTimeout(spawnLoop, speed);
-  }, [state]);
+    for (let i = 0; i < burst; i++) {
+      const empties = Array.from({ length: HOLES }, (_, h) => h).filter((h) => !activeRef.current.has(h));
+      if (empties.length === 0) break;
+      const hole = empties[Math.floor(Math.random() * empties.length)];
+      const token = ++moleTokenRef.current;
+      activeRef.current.set(hole, token);
+      timeouts.set(() => {
+        if (activeRef.current.get(hole) !== token) return;
+        activeRef.current.delete(hole);
+        setActive(new Set(activeRef.current.keys()));
+        // An untouched mole ducking back down breaks the combo.
+        if (comboRef.current !== 0) {
+          comboRef.current = 0;
+          setCombo(0);
+        }
+      }, showTime);
+    }
+    setActive(new Set(activeRef.current.keys()));
+    timeouts.set(spawnLoop, speed);
+  }, [timeouts]);
 
   const start = useCallback(() => {
     cleanup();
-    scoreRef.current = 0; comboRef.current = 0;
-    setScore(0); setCombo(0);
-    setTime(DURATION); setActive(new Set()); setBonking(new Set()); setPopups([]);
+    scoreRef.current = 0;
+    comboRef.current = 0;
+    activeRef.current.clear();
+    stateRef.current = "playing";
+    setScore(0);
+    setCombo(0);
+    setTime(DURATION);
+    setActive(new Set());
+    setBonking(new Set());
+    setPopups([]);
     setState("playing");
     startedAtRef.current = Date.now();
-    timerRef.current = setInterval(() => setTime(t => Math.max(0, t - 1)), 1000);
-    endRef.current = setTimeout(() => {
+    timerRef.current = setInterval(() => setTime((t) => Math.max(0, t - 1)), 1000);
+    timeouts.set(() => {
       cleanup();
+      activeRef.current.clear();
+      stateRef.current = "gameover";
       setState("gameover");
       setActive(new Set());
-      const final = scoreRef.current;
-      const stored = safeGetNumber("whackamole-highscore");
-      if (final > stored) { safeSet("whackamole-highscore", String(final)); setHighScore(final); }
+      setBonking(new Set());
+      setPopups([]);
+      setHighScore(recordHighScore("whackamole-highscore", scoreRef.current));
     }, DURATION * 1000);
-    spawnRef.current = setTimeout(spawnLoop, 600);
-  }, [cleanup, spawnLoop]);
+    timeouts.set(spawnLoop, 600);
+  }, [cleanup, spawnLoop, timeouts]);
 
   useEffect(() => cleanup, [cleanup]);
 
   const whack = (i: number, e: React.PointerEvent) => {
-    if (state !== "playing") { if (state === "idle") start(); return; }
-    if (!active.has(i)) {
-      // miss
-      comboRef.current = 0; setCombo(0); playMiss();
+    if (stateRef.current !== "playing") { if (stateRef.current === "idle") start(); return; }
+    if (!activeRef.current.has(i)) {
+      comboRef.current = 0;
+      setCombo(0);
+      playMiss();
       vibrate(15);
       return;
     }
+    activeRef.current.delete(i);
+    setActive(new Set(activeRef.current.keys()));
     playBonk();
     vibrate(25);
-    setBonking(p => new Set(p).add(i));
-    setTimeout(() => setBonking(p => { const n = new Set(p); n.delete(i); return n; }), 240);
+    setBonking((p) => new Set(p).add(i));
+    timeouts.set(() => setBonking((p) => { const n = new Set(p); n.delete(i); return n; }), 240);
 
-    setActive(p => { const n = new Set(p); n.delete(i); return n; });
-    comboRef.current += 1; setCombo(comboRef.current);
+    comboRef.current += 1;
+    setCombo(comboRef.current);
     const points = 1 + Math.floor(comboRef.current / 3);
-    scoreRef.current += points; setScore(s => s + points);
+    scoreRef.current += points;
+    setScore(scoreRef.current);
 
-    // Popup at element
     const target = e.currentTarget as HTMLElement;
     const rect = target.getBoundingClientRect();
     const parent = target.offsetParent?.getBoundingClientRect() ?? rect;
     const id = ++popupIdRef.current;
-    setPopups(p => [...p, { id, x: rect.left - parent.left + rect.width / 2, y: rect.top - parent.top, value: `+${points}` }]);
-    setTimeout(() => setPopups(p => p.filter(pp => pp.id !== id)), 700);
+    setPopups((p) => [...p, { id, x: rect.left - parent.left + rect.width / 2, y: rect.top - parent.top, value: `+${points}` }]);
+    timeouts.set(() => setPopups((p) => p.filter((pp) => pp.id !== id)), 700);
   };
 
   return (
