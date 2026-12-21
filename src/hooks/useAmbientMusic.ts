@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useSettings } from "@/hooks/useSettings";
+import { getAudioContext } from "@/lib/feedback/audioContext";
 
 export type MusicMood = "chill" | "tense" | "strategic" | "upbeat";
 
@@ -98,7 +99,8 @@ export function useAmbientMusic(active: boolean, mood: MusicMood = "chill") {
     if (isPlayingRef.current) return;
     const config = MOOD_CONFIGS[moodRef.current];
 
-    const ctx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
+    const ctx = getAudioContext();
+    if (!ctx) return;
     ctxRef.current = ctx;
 
     const masterGain = ctx.createGain();
@@ -173,7 +175,8 @@ export function useAmbientMusic(active: boolean, mood: MusicMood = "chill") {
     setTimeout(() => {
       oscillators.forEach((osc) => { try { osc.stop(); } catch { /* already stopped */ } });
       try { lfo.stop(); } catch { /* already stopped */ }
-      try { ctx.close(); } catch { /* already closed */ }
+      // Disconnect instead of closing: the AudioContext is shared across games.
+      try { masterGain.disconnect(); } catch { /* already disconnected */ }
       nodesRef.current = null;
       ctxRef.current = null;
       isPlayingRef.current = false;

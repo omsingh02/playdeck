@@ -470,7 +470,7 @@ describe("Checkers online", () => {
     const guestWire = fakeWire();
     online(guestWire, false);
     playOnline(guestWire, game.steps, 2);
-    expect(screen.getByText("You win! 🎉")).toBeTruthy();
+    expect(screen.getByText("You win!")).toBeTruthy();
   });
 
   it("shows a draw to both players", () => {
