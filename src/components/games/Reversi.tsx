@@ -71,11 +71,11 @@ export function Reversi({ onBack, isOnline = false, isHost = true, sendData, att
     <div className="min-h-screen bg-hero-gradient bg-dot-grid flex flex-col">
       {/* Header */}
       <header className="flex items-center justify-between p-4">
-        <Button variant="ghost" size="icon" onClick={onBack}>
+        <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back to games">
           <Home className="w-5 h-5" />
         </Button>
         <h1 className="font-display font-bold text-xl">Reversi</h1>
-        <Button variant="ghost" size="icon" onClick={resetGame}>
+        <Button variant="ghost" size="icon" onClick={resetGame} aria-label="Restart">
           <RotateCcw className="w-5 h-5" />
         </Button>
       </header>
@@ -176,6 +176,7 @@ export function Reversi({ onBack, isOnline = false, isHost = true, sendData, att
                   <button
                     key={`${row}-${col}`}
                     onClick={() => handleCellClick(row, col)}
+                    aria-label={`Row ${row + 1}, column ${col + 1}, ${cell === 1 ? "Player 1" : cell === 2 ? "Player 2" : valid ? "valid move" : "empty"}`}
                     className={cn(
                       "w-9 h-9 sm:w-10 sm:h-10 rounded-sm transition-all duration-200",
                       "bg-secondary/60 border border-border/50",

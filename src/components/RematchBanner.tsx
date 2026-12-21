@@ -36,18 +36,18 @@ export function RematchBanner({ rematch, onAccept, onDecline, onDismiss }: Remat
             <Button size="sm" onClick={onAccept}>
               Accept
             </Button>
-            <Button size="sm" variant="ghost" onClick={onDecline}>
+            <Button size="sm" variant="ghost" onClick={onDecline} className="text-slate-100 hover:bg-white/10 hover:text-white">
               No thanks
             </Button>
           </>
         )}
         {rematch === "asked" && (
-          <Button size="sm" variant="ghost" onClick={onDecline}>
+          <Button size="sm" variant="ghost" onClick={onDecline} className="text-slate-100 hover:bg-white/10 hover:text-white">
             Cancel
           </Button>
         )}
         {rematch === "declined" && (
-          <Button size="sm" variant="ghost" onClick={onDismiss}>
+          <Button size="sm" variant="ghost" onClick={onDismiss} className="text-slate-100 hover:bg-white/10 hover:text-white">
             OK
           </Button>
         )}

@@ -348,7 +348,7 @@ export const GAME_THEMES: Record<GameThemeId, GameTheme> = {
       "--background": "0 0% 8%",
       "--foreground": "0 0% 96%",
       "--card": "0 0% 12%",
-      "--primary": "0 80% 55%",
+      "--primary": "0 78% 45%",
       "--primary-foreground": "0 0% 100%",
       "--accent": "210 85% 55%",
       "--accent-foreground": "0 0% 100%",

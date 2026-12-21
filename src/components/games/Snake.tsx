@@ -513,7 +513,7 @@ function LCDStat({
   return (
     <div className="flex flex-col items-center leading-none">
       <span
-        className="text-[9px] tracking-[0.2em] opacity-70 flex items-center gap-1"
+        className="text-[9px] tracking-[0.2em] flex items-center gap-1"
         style={{ fontFamily: "'Press Start 2P', monospace" }}
       >
         {icon}

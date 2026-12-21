@@ -141,17 +141,19 @@ function BoardGridInner({
             gridTemplateRows: "1rem repeat(10, 1fr)",
           }}
         >
-          {/* Corner */}
-          <div />
-          {/* Column labels */}
-          {COL_LABELS.map((l) => (
-            <div
-              key={`c-${l}`}
-              className="text-[9px] font-mono text-[hsl(190_50%_60%)] flex items-center justify-center"
-            >
-              {l}
-            </div>
-          ))}
+          {/* Column headers */}
+          <div role="row" className="contents">
+            <div role="columnheader" aria-label="Row" />
+            {COL_LABELS.map((l) => (
+              <div
+                key={`c-${l}`}
+                role="columnheader"
+                className="text-[9px] font-mono text-[hsl(190_50%_60%)] flex items-center justify-center"
+              >
+                {l}
+              </div>
+            ))}
+          </div>
           {ROW_LABELS.map((rl, r) => (
             <Row
               key={rl}
@@ -200,8 +202,8 @@ interface RowProps {
 
 const Row = memo(function Row({ rowLabel, r, row, showShips, variant, hoverSet, hoverInvalid, lastShot }: RowProps) {
   return (
-    <>
-      <div className="text-[9px] font-mono text-[hsl(190_50%_60%)] flex items-center justify-center">
+    <div role="row" className="contents">
+      <div role="rowheader" className="text-[9px] font-mono text-[hsl(190_50%_60%)] flex items-center justify-center">
         {rowLabel}
       </div>
       {row.map((state, c) => {
@@ -221,7 +223,7 @@ const Row = memo(function Row({ rowLabel, r, row, showShips, variant, hoverSet, 
           />
         );
       })}
-    </>
+    </div>
   );
 });
 
