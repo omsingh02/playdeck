@@ -603,10 +603,13 @@ describe("Battleship online: the battle", () => {
 
   it("sends a shot as a cell, waits for the answer and takes one shot at a time", async () => {
     const d = await inBattle(true);
+    // On your turn the enemy board takes the keyboard; while a shot is out it does not.
+    expect(boards("Enemy waters")[0].tabIndex).toBe(0);
     fireEvent.click(cellIn("Enemy waters", 3, 4));
     expect(lastMove(d)).toEqual({ kind: "fire", row: 3, col: 4 });
     expect(stateAt("Enemy waters", 3, 4)).toBe("pending");
     expect(screen.getByText("Waiting for their answer…")).toBeTruthy();
+    expect(boards("Enemy waters")[0].tabIndex).toBe(-1);
 
     fireEvent.click(cellIn("Enemy waters", 5, 5));
     expect(movesOf(d, "fire")).toHaveLength(1);
