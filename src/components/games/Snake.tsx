@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Home, RotateCcw, Trophy, Play, Gauge } from "lucide-react";
 import { useGameEffects } from "@/hooks/useGameEffects";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
+import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { recordHighScore, safeGetNumber } from "@/lib/storage";
 import {
   DIRS,
@@ -41,6 +42,9 @@ export function Snake({ onBack }: SnakeProps) {
   const [, forceRender] = useState(0);
 
   const { playMove, playWin, playLose } = useGameEffects();
+  const reducedMotion = useReducedMotion();
+  const reducedMotionRef = useRef(reducedMotion);
+  reducedMotionRef.current = reducedMotion;
   useAmbientMusic(gameState === "playing", "upbeat");
 
   // Mutable game state (kept out of React to avoid re-render per tick)
@@ -92,7 +96,7 @@ export function Snake({ onBack }: SnakeProps) {
 
   const finishGame = useCallback((outcome: "over" | "won") => {
     if (outcome === "over") {
-      shakeRef.current = 1;
+      if (!reducedMotionRef.current) shakeRef.current = 1;
       playLose();
     } else {
       playWin();
@@ -120,7 +124,7 @@ export function Snake({ onBack }: SnakeProps) {
       flashRef.current = 1;
       const head = next.snake[0];
       const c = canvasRef.current;
-      if (c) {
+      if (c && !reducedMotionRef.current) {
         const cell = c.width / GRID;
         const cx = (head.c + 0.5) * cell;
         const cy = (head.r + 0.5) * cell;
