@@ -255,6 +255,102 @@ describe("joining", () => {
     expect(host.getSnapshot().status).toBe("hosting");
   });
 
+  describe("a game with its own protocol version (Battleship speaks 2)", () => {
+    it("connects two current clients and carries data in version 2 envelopes", async () => {
+      const { host, guest } = await connectPair("battleship");
+      expect(host.getSnapshot().status).toBe("connected");
+      expect(guest.getSnapshot().status).toBe("connected");
+
+      const atHost = record(host);
+      const atGuest = record(guest);
+      guest.sendData({ kind: "ping" });
+      host.sendData({ kind: "pong" });
+      await advance(100);
+
+      expect(atHost).toEqual([{ kind: "ping" }]);
+      expect(atGuest).toEqual([{ kind: "pong" }]);
+    });
+
+    it("tells an older Battleship client, in the version it reads, to refresh", async () => {
+      const host = make("battleship");
+      await host.hostGame();
+      await drain();
+      const { conn, received } = await rawClient(host.getSnapshot().peerId as string);
+
+      conn.send({ v: 1, seq: 0, t: "hello", game: "battleship", session: "old" });
+      await drain();
+
+      expect(received).toContainEqual({ v: 1, seq: 0, t: "reject", reason: "version_mismatch" });
+      await advance(1000);
+      expect(conn.closed).toBe(true);
+      expect(host.getSnapshot().status).toBe("hosting");
+    });
+
+    it("tells a client on a version 1 game that this room is another game, in version 1", async () => {
+      const host = make("battleship");
+      await host.hostGame();
+      await drain();
+      const { conn: link, received } = await rawClient(host.getSnapshot().peerId as string);
+
+      link.send({ v: 1, seq: 0, t: "hello", game: "tictactoe", session: "old" });
+      await drain();
+
+      expect(received).toContainEqual({ v: 1, seq: 0, t: "reject", reason: "other_game" });
+    });
+
+    it("tells a Battleship client that this room, on version 1, is another game, in version 2", async () => {
+      const host = make("tictactoe");
+      await host.hostGame();
+      await drain();
+      const { conn: link, received } = await rawClient(host.getSnapshot().peerId as string);
+
+      link.send({ v: 2, seq: 0, t: "hello", game: "battleship", session: "new" });
+      await drain();
+
+      expect(received).toContainEqual({ v: 2, seq: 0, t: "reject", reason: "other_game" });
+    });
+
+    it("lets a current Battleship guest fail with version_mismatch when the host is an older build", async () => {
+      // An older host knows only version 1, so it refuses the version 2 hello in version 1.
+      const old = new FakePeer(toPeerId("ABCD"));
+      await drain();
+      old.on("connection", ((link: FakeConn) => {
+        link.on("data", (() => link.send({ v: 1, seq: 0, t: "reject", reason: "version_mismatch" })) as never);
+      }) as never);
+
+      const guest = make("battleship");
+      await guest.joinGame("ABCD");
+      await drain();
+
+      expect(guest.getSnapshot().status).toBe("disconnected");
+      expect(guest.getSnapshot().lastError?.reason).toBe("version_mismatch");
+    });
+
+    it("ignores a version 1 envelope on a version 2 link", async () => {
+      const { host, guest } = await connectPair("battleship");
+      const got = record(host);
+
+      guestConn(guest).send({ v: 1, seq: 1, t: "data", data: { kind: "fire", row: 0, col: 0 } });
+      await advance(100);
+
+      expect(got).toEqual([]);
+      expect(host.getSnapshot().status).toBe("connected");
+    });
+
+    it("does not let a stray version 1 refusal end a game that is already running", async () => {
+      const { host, guest } = await connectPair("battleship");
+      const got = record(guest);
+
+      (guestConn(guest).remote as FakeConn).send({ v: 1, seq: 0, t: "reject", reason: "version_mismatch" });
+      await advance(100);
+
+      expect(guest.getSnapshot()).toMatchObject({ status: "connected", lastError: null });
+      host.sendData({ kind: "fire", row: 1, col: 1 });
+      await advance(100);
+      expect(got).toEqual([{ kind: "fire", row: 1, col: 1 }]);
+    });
+  });
+
   it("closes a connection that never says hello", async () => {
     const host = make();
     await host.hostGame();
@@ -634,6 +730,24 @@ describe("reconnecting", () => {
     expect(guest.getSnapshot().status).toBe("connected");
     expect(hostGot).toEqual(["a", "b", "c"]);
     expect(guestGot).toEqual(["h1"]);
+  });
+
+  it("replays in the game's own protocol version, so a Battleship answer lost in an outage still lands", async () => {
+    const { host, guest } = await connectPair("battleship");
+    const hostGot = record(host);
+    const guestGot = record(guest);
+
+    guestConn(guest).blackhole();
+    guest.sendData({ kind: "answer", n: 1 });
+    host.sendData({ kind: "fire", n: 2 });
+    await drain();
+    expect(hostGot).toEqual([]);
+
+    await advance(TIMING.peerTimeoutMs + 6000);
+
+    expect(host.getSnapshot().status).toBe("connected");
+    expect(hostGot).toEqual([{ kind: "answer", n: 1 }]);
+    expect(guestGot).toEqual([{ kind: "fire", n: 2 }]);
   });
 
   it("does not replay a message that arrived before the link died", async () => {

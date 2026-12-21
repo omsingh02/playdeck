@@ -1,690 +1,423 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Anchor, Crosshair, Eye, EyeOff, Home, Radio, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { RematchBanner } from "@/components/RematchBanner";
 import { cn } from "@/lib/utils";
-import {
-  Home,
-  RotateCw,
-  Eye,
-  EyeOff,
-  Anchor,
-  Shuffle,
-  Undo2,
-  Crosshair,
-  Radio,
-} from "lucide-react";
 import { useAmbientMusic } from "@/hooks/useAmbientMusic";
-
+import { useDuoSession, type DuoSession, type MoveEvent } from "@/hooks/useDuoSession";
 import {
-  SHIPS,
-  type CellState,
-  type Orientation,
-  type Phase,
-  type ShipPlacement,
-} from "./battleship/types";
-import {
-  createEmptyGrid,
-  getShipCells,
-  canPlaceShip,
-  placeShipOnGrid,
-  allShipsSunk,
-  randomFleet,
-} from "./battleship/utils";
+  answerFor,
+  createBattleshipEngine,
+  type BattleshipState,
+  type BattleshipTally,
+  type Placement,
+} from "@/lib/engines/battleship";
+import { canCommit, commitFleet, newSalt, verdictOn, type Verdict } from "@/lib/engines/commit";
+import { otherSeat, type Seat } from "@/lib/engines/types";
 import { BoardGrid } from "./battleship/BoardGrid";
+import { FleetSetup } from "./battleship/FleetSetup";
 import { FleetStatus } from "./battleship/FleetStatus";
 import { useBattleshipAudio } from "./battleship/audio";
+import {
+  attackGrid,
+  defenseGrid,
+  describeShot,
+  enemyShipRows,
+  fleetGrid,
+  ownShipRows,
+  shotStats,
+} from "./battleship/utils";
 
 interface BattleshipProps {
   onBack: () => void;
   isOnline?: boolean;
   isHost?: boolean;
   sendData?: (data: unknown) => void;
-  lastMessage?: unknown;
+  /** `usePeer().attach`: the other player's moves and rematch messages. */
+  attach?: (handler: (data: unknown) => void) => () => void;
+  /** Index sets this when the players gave up on the link and chose to carry on on this device. */
+  gaveUpOnline?: boolean;
 }
 
-interface Stats {
-  shots: number;
-  hits: number;
-  sunk: number;
-  longestStreak: number;
+type Sounds = ReturnType<typeof useBattleshipAudio>;
+type Session = DuoSession<BattleshipState, BattleshipTally>;
+
+const VERDICT_COPY: Record<Verdict, string> = {
+  waiting: "Waiting for them to show their fleet…",
+  fair: "Fair game: their fleet is the one they locked in, and every answer fit it.",
+  fleet_changed: "The fleet they showed is not the one they locked in before the first shot. Don't trust this result.",
+  answers_false: "Some of their answers did not fit the fleet they showed. Don't trust this result.",
+};
+
+/**
+ * A Battleship round cannot move from the network to one device: the other player's fleet is on their
+ * device and nowhere else. So a game is online or on one device from the moment it opens, and a dropped
+ * link does not change that: the round waits, with everything on screen, for the link to come back.
+ * Carrying on here is a new game, which Index starts under a new key (and says why with `gaveUpOnline`).
+ */
+export function Battleship({ isOnline = false, isHost = true, gaveUpOnline = false, ...rest }: BattleshipProps) {
+  const [online] = useState(isOnline);
+  return <BattleshipGame online={online} linkUp={isOnline} isHost={isHost} replacedOnline={gaveUpOnline} {...rest} />;
 }
 
-const newStats = (): Stats => ({ shots: 0, hits: 0, sunk: 0, longestStreak: 0 });
+interface GameProps extends Omit<BattleshipProps, "isOnline" | "gaveUpOnline"> {
+  online: boolean;
+  /** Whether the link to the other player is up right now. */
+  linkUp: boolean;
+  replacedOnline: boolean;
+}
 
-export function Battleship({
-  onBack,
-  isOnline = false,
-  isHost = false,
-  sendData,
-  lastMessage,
-}: BattleshipProps) {
-  const audio = useBattleshipAudio();
+function BattleshipGame({ online, linkUp, replacedOnline, onBack, isHost = true, sendData, attach }: GameProps) {
+  const sounds = useBattleshipAudio();
   useAmbientMusic(true, "tense");
+  const engine = useMemo(() => createBattleshipEngine({ local: !online }), [online]);
 
-  // Boards
-  const [myGrid, setMyGrid] = useState<CellState[][]>(createEmptyGrid());
-  const [enemyGrid, setEnemyGrid] = useState<CellState[][]>(createEmptyGrid());
-  const [localP2Grid, setLocalP2Grid] = useState<CellState[][]>(createEmptyGrid());
-  const [localP2AttackGrid, setLocalP2AttackGrid] = useState<CellState[][]>(createEmptyGrid());
+  // Sound only. The rules, the answers and the win are the engine's.
+  const heard = useRef<BattleshipState["last"]>(null);
+  const { playFire, playPing, playHit, playSunk, playSplash, playWin, playLose } = sounds;
+  const onMove = useCallback(
+    ({ state, mySeat, source }: MoveEvent<BattleshipState>) => {
+      const { last, outcome } = state;
+      // A commitment or a fleet reveal leaves the latest shot as it was: nothing new to hear.
+      if (last === heard.current) return;
+      heard.current = last;
+      if (last === null) return;
+      if (last.kind === "fire") {
+        (source === "local" ? playFire : playPing)();
+        return;
+      }
+      if (last.result === "sunk") playSunk();
+      else if (last.result === "hit") playHit();
+      else playSplash();
+      if (outcome.kind === "win") (mySeat === null || outcome.seat === mySeat ? playWin : playLose)();
+    },
+    [playFire, playPing, playHit, playSunk, playSplash, playWin, playLose],
+  );
 
-  // Phase
-  const [phase, setPhase] = useState<Phase>("setup");
-  const [placedShips, setPlacedShips] = useState<ShipPlacement[]>([]);
-  const [currentShipIndex, setCurrentShipIndex] = useState(0);
-  const [orientation, setOrientation] = useState<Orientation>("horizontal");
+  const session = useDuoSession<BattleshipState, BattleshipTally>({
+    engine,
+    isOnline: online,
+    isHost,
+    sendData,
+    attach,
+    onMove,
+  });
 
-  // Turn state
-  const [isMyTurn, setIsMyTurn] = useState(true);
-  const [currentPlayer, setCurrentPlayer] = useState<1 | 2>(1);
-  const [setupPlayer, setSetupPlayer] = useState<1 | 2>(1);
-  const [message, setMessage] = useState("Place your ships");
-  const [statusFlash, setStatusFlash] = useState<string | null>(null);
+  // Each round starts with nothing placed, nothing locked in and nothing revealed.
+  return (
+    <Round
+      key={session.round}
+      session={session}
+      online={online}
+      linked={!online || linkUp}
+      replacedOnline={replacedOnline}
+      sounds={sounds}
+      onBack={onBack}
+    />
+  );
+}
 
-  // Online
-  const [opponentReady, setOpponentReady] = useState(false);
-  const [myShips, setMyShips] = useState<ShipPlacement[]>([]);
-  const [opponentShips, setOpponentShips] = useState<ShipPlacement[]>([]);
+interface RoundProps {
+  session: Session;
+  online: boolean;
+  /** Moves can reach the other player: always on one device, and online only while the link is up. */
+  linked: boolean;
+  replacedOnline: boolean;
+  sounds: Sounds;
+  onBack: () => void;
+}
 
-  // UI
-  const [hoverCells, setHoverCells] = useState<[number, number][]>([]);
-  const [hoverInvalid, setHoverInvalid] = useState(false);
-  const [lastShot, setLastShot] = useState<[number, number] | null>(null);
-  const [stats, setStats] = useState<Stats>(newStats());
-  const streakRef = useRef(0);
+interface Fleets {
+  1: Placement[] | null;
+  2: Placement[] | null;
+}
 
-  // Refs for online handlers
-  const myGridRef = useRef(myGrid);
-  const myShipsRef = useRef(myShips);
-  const opponentShipsRef = useRef(opponentShips);
-  useEffect(() => { myGridRef.current = myGrid; }, [myGrid]);
-  useEffect(() => { myShipsRef.current = myShips; }, [myShips]);
-  useEffect(() => { opponentShipsRef.current = opponentShips; }, [opponentShips]);
+function Round({ session, online, linked, replacedOnline, sounds, onBack }: RoundProps) {
+  const { state, scores, mySeat, play } = session;
+  const { playClick, playError } = sounds;
 
-  const flash = useCallback((text: string) => {
-    setStatusFlash(text);
-    setTimeout(() => setStatusFlash((cur) => (cur === text ? null : cur)), 1400);
+  // What only this device knows. Online that is this player's fleet and salt; on one device it is both fleets.
+  const [fleet, setFleet] = useState<Placement[] | null>(null);
+  const [salt, setSalt] = useState<string | null>(null);
+  const [locking, setLocking] = useState(false);
+  const [lockFailed, setLockFailed] = useState(false);
+  const [fleets, setFleets] = useState<Fleets>({ 1: null, 2: null });
+  // The player the device is to be handed to. While it is set, nothing of the game is on screen.
+  const [cover, setCover] = useState<Seat | null>(null);
+
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
   }, []);
-
-  // Online message handler
+  // Read after hashing a fleet, which can outlast the link.
+  const linkedNow = useRef(linked);
   useEffect(() => {
-    if (!isOnline || !lastMessage || typeof lastMessage !== "object") return;
-    const msg = lastMessage as Record<string, unknown>;
+    linkedNow.current = linked;
+  }, [linked]);
 
-    if (msg.type === "ready") {
-      setOpponentReady(true);
-      setOpponentShips(msg.ships as ShipPlacement[]);
-    }
+  const { outcome, pending } = state;
+  const over = outcome.kind !== "playing";
+  const winner = outcome.kind === "win" ? outcome.seat : null;
+  const them: Seat | null = mySeat === null ? null : otherSeat(mySeat);
 
-    if (msg.type === "fire") {
-      const { row, col } = msg as { row: number; col: number };
-      const current = myGridRef.current.map((r) => [...r]);
-      const wasShip = current[row][col] === "ship";
-      current[row][col] = wasShip ? "hit" : "miss";
+  // ---- Online: answering the other player's shots, and showing the fleet once the round is over ----
 
-      let sunkShip: string | null = null;
-      if (wasShip) {
-        for (const ship of myShipsRef.current) {
-          const cells = getShipCells(ship.row, ship.col, ship.size, ship.orientation);
-          const allHit = cells.every(([r, c]) => {
-            if (r === row && c === col) return true;
-            return current[r][c] === "hit" || current[r][c] === "sunk";
-          });
-          if (allHit) {
-            sunkShip = ship.name;
-            cells.forEach(([r, c]) => { current[r][c] = "sunk"; });
-          }
-        }
-      }
-      const iAllSunk = allShipsSunk(current);
-      setMyGrid(current);
-      myGridRef.current = current;
-      setLastShot([row, col]);
-      sendData?.({ type: "result", row, col, hit: wasShip, sunk: sunkShip, allSunk: iAllSunk });
-
-      if (wasShip) {
-        if (sunkShip) { audio.playSunk(); flash(`Your ${sunkShip} was sunk`); }
-        else { audio.playHit(); flash("You were hit!"); }
-      } else {
-        audio.playSplash();
-        flash("They missed");
-      }
-
-      if (iAllSunk) {
-        setPhase("gameover");
-        setMessage("Defeat — your fleet is destroyed");
-        audio.playLose();
-      } else {
-        setIsMyTurn(true);
-        setMessage("Your turn — fire");
-      }
-    }
-
-    if (msg.type === "result") {
-      const { row, col, hit, sunk, allSunk } = msg as {
-        row: number; col: number; hit: boolean; sunk: string | null; allSunk: boolean;
-      };
-      setEnemyGrid((prev) => {
-        const next = prev.map((r) => [...r]);
-        if (sunk) {
-          const ship = opponentShipsRef.current.find((s) => s.name === sunk);
-          if (ship) {
-            getShipCells(ship.row, ship.col, ship.size, ship.orientation).forEach(([r, c]) => {
-              next[r][c] = "sunk";
-            });
-          }
-        } else {
-          next[row][col] = hit ? "hit" : "miss";
-        }
-        return next;
-      });
-      setStats((s) => {
-        const hits = s.hits + (hit ? 1 : 0);
-        streakRef.current = hit ? streakRef.current + 1 : 0;
-        return {
-          shots: s.shots + 1,
-          hits,
-          sunk: s.sunk + (sunk ? 1 : 0),
-          longestStreak: Math.max(s.longestStreak, streakRef.current),
-        };
-      });
-      if (hit) {
-        if (sunk) { audio.playSunk(); flash(`Sunk their ${sunk}!`); }
-        else { audio.playHit(); flash("Direct hit"); }
-      } else {
-        audio.playSplash();
-        flash("Miss");
-      }
-      if (allSunk) {
-        setPhase("gameover");
-        setMessage("Victory — enemy fleet destroyed");
-        audio.playWin();
-      } else {
-        setIsMyTurn(false);
-        setMessage("Opponent's turn...");
-      }
-    }
-
-    if (msg.type === "reset") resetGame();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastMessage]);
-
-  // Transition to battle once both sides are ready (online)
+  // Both wait for the link: a move played while it is down would change this device and never reach the other.
   useEffect(() => {
-    if (isOnline && phase === "setup" && placedShips.length === SHIPS.length && opponentReady) {
-      setPhase("battle");
-      setIsMyTurn(isHost);
-      setMessage(isHost ? "Your turn — fire" : "Opponent's turn...");
-    }
-  }, [isOnline, phase, placedShips.length, opponentReady, isHost]);
+    if (!online || !linked || mySeat === null || pending === null || pending.by === mySeat || fleet === null) return;
+    // The shot is at this player's fleet, which is only on this device: this device says what it did.
+    play(answerFor(fleet, state.shots[pending.by], pending.row, pending.col));
+  }, [online, linked, mySeat, pending, fleet, play, state.shots]);
 
-  // Keyboard: R rotates during setup
+  const myReveal = mySeat === null ? null : state.reveals[mySeat];
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (phase === "setup" && (e.key === "r" || e.key === "R")) {
-        setOrientation((o) => (o === "horizontal" ? "vertical" : "horizontal"));
-        audio.playClick();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [phase, audio]);
+    if (!online || !linked || mySeat === null || !over || fleet === null || salt === null || myReveal !== null) return;
+    play({ kind: "reveal", fleet, salt });
+  }, [online, linked, mySeat, over, fleet, salt, myReveal, play]);
 
-  // ---- Setup actions ----
-  const activeSetupGrid: CellState[][] = isOnline ? myGrid : setupPlayer === 1 ? myGrid : localP2Grid;
-  const currentShip = currentShipIndex < SHIPS.length ? SHIPS[currentShipIndex] : null;
-
-  const commitSetup = (
-    ships: ShipPlacement[],
-    grid: CellState[][]
-  ) => {
-    if (isOnline) {
-      setMyGrid(grid);
-      setMyShips(ships);
-      setPlacedShips(ships);
-      setCurrentShipIndex(ships.length);
-      if (ships.length === SHIPS.length) {
-        sendData?.({ type: "ready", ships });
-        setMessage(opponentReady ? "Both fleets deployed..." : "Awaiting opponent's fleet...");
-      }
-    } else if (setupPlayer === 1) {
-      setMyGrid(grid);
-      setMyShips(ships);
-      setPlacedShips(ships);
-      setCurrentShipIndex(ships.length);
-      if (ships.length === SHIPS.length) {
-        setPhase("passing");
-        setMessage("Pass the device to Player 2");
-      }
-    } else {
-      setLocalP2Grid(grid);
-      setOpponentShips(ships);
-      setPlacedShips(ships);
-      setCurrentShipIndex(ships.length);
-      if (ships.length === SHIPS.length) {
-        setPhase("battle");
-        setCurrentPlayer(1);
-        setIsMyTurn(true);
-        setMessage("Player 1 — fire");
-      }
-    }
-  };
-
-  const handleSetupClick = (row: number, col: number) => {
-    if (phase !== "setup" || row < 0 || !currentShip) return;
-    if (!canPlaceShip(activeSetupGrid, row, col, currentShip.size, orientation)) {
-      audio.playError();
-      return;
-    }
-    audio.playClick();
-    const placement: ShipPlacement = {
-      name: currentShip.name,
-      size: currentShip.size,
-      row,
-      col,
-      orientation,
-    };
-    const nextShips = [...placedShips, placement];
-    const nextGrid = placeShipOnGrid(activeSetupGrid, row, col, currentShip.size, orientation);
-    commitSetup(nextShips, nextGrid);
-    setHoverCells([]);
-    if (nextShips.length < SHIPS.length) {
-      const next = SHIPS[nextShips.length];
-      setMessage(`Place your ${next.name} (${next.size})`);
-    }
-  };
-
-  const handleSetupHover = (row: number, col: number) => {
-    if (phase !== "setup" || row < 0 || !currentShip) {
-      setHoverCells([]);
-      return;
-    }
-    const cells = getShipCells(row, col, currentShip.size, orientation);
-    setHoverCells(cells);
-    setHoverInvalid(!canPlaceShip(activeSetupGrid, row, col, currentShip.size, orientation));
-  };
-
-  const handleRandomFleet = () => {
-    const { grid, ships } = randomFleet();
-    commitSetup(ships, grid);
-    audio.playClick();
-    if (ships.length < SHIPS.length) {
-      const next = SHIPS[ships.length];
-      setMessage(`Place your ${next.name} (${next.size})`);
-    }
-  };
-
-  const handleUndo = () => {
-    if (placedShips.length === 0) return;
-    const removed = placedShips[placedShips.length - 1];
-    const cells = getShipCells(removed.row, removed.col, removed.size, removed.orientation);
-    const newGrid = activeSetupGrid.map((r) => [...r]);
-    cells.forEach(([r, c]) => { newGrid[r][c] = "empty"; });
-    const ships = placedShips.slice(0, -1);
-    if (isOnline || setupPlayer === 1) setMyGrid(newGrid);
-    else setLocalP2Grid(newGrid);
-    setPlacedShips(ships);
-    setMyShips(setupPlayer === 1 || isOnline ? ships : myShips);
-    setCurrentShipIndex(ships.length);
-    setMessage(`Place your ${SHIPS[ships.length].name} (${SHIPS[ships.length].size})`);
-    audio.playClick();
-  };
-
-  const handlePassingDone = () => {
-    if (setupPlayer === 1) {
-      setSetupPlayer(2);
-      setCurrentShipIndex(0);
-      setPlacedShips([]);
-      setOrientation("horizontal");
-      setPhase("setup");
-      setMessage(`Player 2 — place your ${SHIPS[0].name} (${SHIPS[0].size})`);
-    } else {
-      setPhase("battle");
-      setMessage(`Player ${currentPlayer} — fire`);
-    }
-  };
-
-  // ---- Battle actions ----
-  const handleBattleClick = (row: number, col: number) => {
-    if (phase !== "battle" || row < 0) return;
-    if (isOnline) {
-      if (!isMyTurn) return;
-      if (enemyGrid[row][col] !== "empty") { audio.playError(); return; }
-      audio.playFire();
-      setEnemyGrid((prev) => {
-        const next = prev.map((r) => [...r]);
-        next[row][col] = "pending";
-        return next;
-      });
-      sendData?.({ type: "fire", row, col });
-      return;
-    }
-    // Local pass & play
-    const targetGrid = currentPlayer === 1 ? localP2Grid : myGrid;
-    const attackGrid = currentPlayer === 1 ? enemyGrid : localP2AttackGrid;
-    if (attackGrid[row][col] !== "empty") { audio.playError(); return; }
-    audio.playFire();
-    const wasShip = targetGrid[row][col] === "ship";
-    const newTarget = targetGrid.map((r) => [...r]);
-    const newAttack = attackGrid.map((r) => [...r]);
-    let sunkShip: string | null = null;
-    if (wasShip) {
-      newTarget[row][col] = "hit";
-      newAttack[row][col] = "hit";
-      const ships = currentPlayer === 1 ? opponentShips : myShips;
-      for (const ship of ships) {
-        const cells = getShipCells(ship.row, ship.col, ship.size, ship.orientation);
-        const allHit = cells.every(([r, c]) => newTarget[r][c] === "hit" || newTarget[r][c] === "sunk");
-        if (allHit) {
-          sunkShip = ship.name;
-          cells.forEach(([r, c]) => { newTarget[r][c] = "sunk"; newAttack[r][c] = "sunk"; });
-        }
-      }
-    } else {
-      newTarget[row][col] = "miss";
-      newAttack[row][col] = "miss";
-    }
-    setLastShot([row, col]);
-
-    if (wasShip) {
-      if (sunkShip) { audio.playSunk(); flash(`${sunkShip} sunk!`); }
-      else { audio.playHit(); flash("Direct hit"); }
-    } else {
-      audio.playSplash();
-      flash("Miss");
-    }
-
-    if (currentPlayer === 1) {
-      setLocalP2Grid(newTarget);
-      setEnemyGrid(newAttack);
-    } else {
-      setMyGrid(newTarget);
-      setLocalP2AttackGrid(newAttack);
-    }
-    if (allShipsSunk(newTarget)) {
-      setPhase("gameover");
-      setMessage(`Player ${currentPlayer} wins!`);
-      audio.playWin();
-      return;
-    }
-    const next = currentPlayer === 1 ? 2 : 1;
-    setCurrentPlayer(next as 1 | 2);
-    setPhase("passing");
-    setMessage(`Pass the device to Player ${next}`);
-  };
-
-  const resetGame = () => {
-    setMyGrid(createEmptyGrid());
-    setEnemyGrid(createEmptyGrid());
-    setLocalP2Grid(createEmptyGrid());
-    setLocalP2AttackGrid(createEmptyGrid());
-    setPhase("setup");
-    setPlacedShips([]);
-    setCurrentShipIndex(0);
-    setOrientation("horizontal");
-    setIsMyTurn(true);
-    setCurrentPlayer(1);
-    setSetupPlayer(1);
-    setOpponentReady(false);
-    setMyShips([]);
-    setOpponentShips([]);
-    setMessage("Place your ships");
-    setStatusFlash(null);
-    setLastShot(null);
-    setStats(newStats());
-    streakRef.current = 0;
-  };
-
-  // ---- Passing screen ----
-  if (phase === "passing") {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center">
-        <div className="w-20 h-20 rounded-full border-2 border-[hsl(180_100%_60%)] flex items-center justify-center mb-6 animate-pulse">
-          <EyeOff className="w-10 h-10 text-[hsl(180_100%_60%)]" />
-        </div>
-        <p className="text-[10px] font-mono uppercase tracking-[0.3em] text-[hsl(190_60%_70%)] mb-2">
-          Handoff
-        </p>
-        <h2 className="font-mono text-2xl tracking-wider mb-2">{message}</h2>
-        <p className="text-sm text-[hsl(190_40%_70%)] mb-8">Don't peek at the screen</p>
-        <Button onClick={handlePassingDone} size="lg" className="gap-2 font-mono uppercase tracking-widest">
-          <Eye className="w-5 h-5" /> I'm ready
-        </Button>
-      </div>
+  const theirReveal = them === null ? null : state.reveals[them];
+  const theirCommit = them === null ? null : state.commits[them];
+  // What their reveal says about them, worked out once they have shown a fleet. Until then they are "waiting".
+  const [checked, setChecked] = useState<Verdict | null>(null);
+  useEffect(() => {
+    if (theirReveal === null) return;
+    let current = true;
+    verdictOn(theirCommit, theirReveal).then(
+      (v) => {
+        if (current) setChecked(v);
+      },
+      () => undefined,
     );
+    return () => {
+      current = false;
+    };
+  }, [theirCommit, theirReveal]);
+  const verdict: Verdict = theirReveal === null ? "waiting" : (checked ?? "waiting");
+
+  // ---- Setup ----
+
+  const lockIn = async (placed: Placement[]) => {
+    setLocking(true);
+    setLockFailed(false);
+    try {
+      const chosen = newSalt();
+      const commit = await commitFleet(placed, chosen);
+      if (!alive.current) return;
+      if (!linkedNow.current) throw new Error("link_down");
+      setFleet(placed);
+      setSalt(chosen);
+      const result = play({ kind: "ready", commit });
+      if ("reason" in result) throw new Error(result.reason);
+      playClick();
+    } catch {
+      if (alive.current) setLockFailed(true);
+    } finally {
+      if (alive.current) setLocking(false);
+    }
+  };
+
+  const finishLocalSetup = (seat: Seat, placed: Placement[]) => {
+    setFleets((f) => ({ ...f, [seat]: placed }));
+    // Player 2 places next; once both fleets are down, whoever shoots first gets the device.
+    setCover(seat === 1 ? 2 : state.turn);
+  };
+
+  // ---- Battle ----
+
+  const viewer: Seat = mySeat ?? winner ?? state.turn;
+  const foe = otherSeat(viewer);
+  const canFire = !over && state.phase === "battle" && state.pending === null && session.canMove && linked && (online || cover === null);
+
+  const fire = (row: number, col: number) => {
+    if (!canFire) return;
+    const earlier = state.shots[viewer];
+    const result = play({ kind: "fire", row, col });
+    if ("reason" in result) {
+      playError();
+      return;
+    }
+    if (online) return;
+    // On one device the other fleet is here too, so the other player's answer is given at once.
+    const targets = fleets[foe];
+    if (targets === null) return;
+    const answered = play(answerFor(targets, earlier, row, col));
+    if (!("reason" in answered) && answered.outcome.kind === "playing") setCover(answered.state.turn);
+  };
+
+  const restart = () => {
+    if (!linked) return;
+    playClick();
+    session.requestRematch();
+  };
+
+  // ---- Screens ----
+
+  const localSetupSeat: Seat | null = online ? null : fleets[1] === null ? 1 : fleets[2] === null ? 2 : null;
+
+  if (!online && cover !== null) {
+    // Said to the player who gets the device: what the other player's shot did to their fleet.
+    return <Handoff seat={cover} note={describeShot(state.last, cover)} onReady={() => setCover(null)} />;
   }
 
-  // ---- Game over ----
-  if (phase === "gameover") {
-    const accuracy = stats.shots > 0 ? Math.round((stats.hits / stats.shots) * 100) : 0;
-    const won = message.toLowerCase().includes("victory") || message.toLowerCase().includes("wins");
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center">
-        <div className={cn(
-          "w-24 h-24 rounded-full flex items-center justify-center mb-6 border-2",
-          won
-            ? "border-[hsl(48_95%_60%)] shadow-[0_0_40px_hsl(48_95%_60%/0.5)] bg-[hsl(48_50%_15%)]"
-            : "border-[hsl(0_70%_55%)] shadow-[0_0_40px_hsl(0_70%_55%/0.4)] bg-[hsl(0_40%_15%)]"
-        )}>
-          <Anchor className={cn("w-12 h-12", won ? "text-[hsl(48_95%_70%)]" : "text-[hsl(0_70%_75%)]")} />
-        </div>
-        <p className="text-[10px] font-mono uppercase tracking-[0.3em] text-[hsl(190_60%_70%)] mb-2">
-          Mission complete
-        </p>
-        <h2 className="font-mono text-2xl tracking-wider mb-6">{message}</h2>
-        {isOnline && (
-          <div className="grid grid-cols-2 gap-3 mb-8 max-w-md w-full">
-            <StatBox label="Shots" value={stats.shots} />
-            <StatBox label="Accuracy" value={`${accuracy}%`} />
-            <StatBox label="Ships sunk" value={stats.sunk} />
-            <StatBox label="Best streak" value={stats.longestStreak} />
-          </div>
-        )}
-        <div className="flex gap-3">
-          <Button variant="outline" onClick={onBack} className="gap-2 font-mono uppercase tracking-widest">
-            <Home className="w-4 h-4" /> Home
-          </Button>
-          <Button
-            onClick={() => {
-              if (isOnline) sendData?.({ type: "reset" });
-              resetGame();
-            }}
-            className="gap-2 font-mono uppercase tracking-widest"
-          >
-            <RotateCw className="w-4 h-4" /> Rematch
-          </Button>
-        </div>
-      </div>
-    );
-  }
+  const name = (seat: Seat) => (online ? (seat === mySeat ? "You" : "Opponent") : `Player ${seat}`);
+  const myFleet = online ? fleet : fleets[viewer];
+  const opponentFleet = online ? (state.reveals[foe]?.fleet ?? null) : over ? fleets[foe] : null;
+  const last = state.last;
+  const flash = describeShot(last, viewer);
 
-  // ---- Active gameplay ----
-  const progressSegments = Array.from({ length: SHIPS.length }, (_, i) => i < currentShipIndex);
+  let headline: string;
+  if (over) headline = winner === viewer ? "Victory — enemy fleet destroyed" : "Defeat — your fleet is destroyed";
+  else if (online && state.phase === "setup") headline = state.commits[mySeat as Seat] === null ? "Place your fleet" : "Fleet locked in. Waiting for the other player…";
+  else if (online) headline = pending !== null ? (pending.by === mySeat ? "Waiting for their answer…" : "Checking their shot…") : canFire ? "Your turn — fire" : "Opponent's turn…";
+  else headline = `Player ${state.turn} — fire`;
+  if (over && !online) headline = `Player ${winner} wins!`;
 
-  const attackGrid = isOnline ? enemyGrid : currentPlayer === 1 ? enemyGrid : localP2AttackGrid;
-  const defenseGrid = isOnline ? myGrid : currentPlayer === 1 ? myGrid : localP2Grid;
-  const showingMyShips = isOnline ? myShips : currentPlayer === 1 ? myShips : opponentShips;
-  const showingTheirShips = isOnline
-    ? opponentShips
-    : currentPlayer === 1
-      ? opponentShips
-      : myShips;
-  const theirGridForHealth = isOnline
-    ? enemyGrid
-    : currentPlayer === 1
-      ? localP2Grid
-      : myGrid;
+  const showStage = online && state.phase === "setup" ? "online-setup" : localSetupSeat !== null ? "local-setup" : "battle";
+  const hasShots = state.shots[1].length + state.shots[2].length > 0;
 
   return (
     <div className="min-h-[100svh] flex flex-col">
-      {/* Header */}
       <header className="flex items-center justify-between px-3 py-2.5 sm:px-5 sm:py-3 border-b border-[hsl(190_40%_22%/0.6)] bg-[hsl(215_60%_5%/0.85)] backdrop-blur sticky top-0 z-20">
         <Button
           variant="ghost"
           size="icon"
           onClick={onBack}
-          aria-label="Back to lobby"
+          aria-label="Back to games"
           className="text-[hsl(190_60%_75%)] hover:bg-[hsl(190_40%_20%)]"
         >
           <Home className="w-5 h-5" />
         </Button>
         <div className="flex items-center gap-2 text-[hsl(180_100%_70%)]">
-          <Radio className="w-4 h-4" />
+          <Radio className="w-4 h-4" aria-hidden="true" />
           <h1 className="font-mono uppercase tracking-[0.25em] text-sm sm:text-base">
             Battleship
             <span className="hidden sm:inline text-[hsl(190_50%_55%)]"> · War Room</span>
           </h1>
         </div>
-        <div className="w-9" />
+        {showStage === "online-setup" ? (
+          <div className="w-9" />
+        ) : (
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={restart}
+            aria-label="Restart"
+            className="text-[hsl(190_60%_75%)] hover:bg-[hsl(190_40%_20%)]"
+          >
+            <RotateCcw className="w-5 h-5" />
+          </Button>
+        )}
       </header>
 
-      {/* Status bar */}
-      <div className="px-3 sm:px-5 pt-3">
+      <div className="px-3 sm:px-5 pt-3 space-y-2">
+        {replacedOnline && !hasShots && (
+          <p className="text-xs font-mono text-[hsl(48_90%_75%)]">
+            The online game cannot carry on without the other player, so this is a new Pass &amp; Play game.
+          </p>
+        )}
         <div className="rounded-md border border-[hsl(190_40%_25%/0.6)] bg-[hsl(215_60%_8%/0.75)] px-3 py-2 backdrop-blur">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0">
-              {phase === "battle" && (
-                <Crosshair className={cn(
-                  "w-4 h-4 flex-shrink-0",
-                  (isOnline ? isMyTurn : true)
-                    ? "text-[hsl(48_95%_60%)] animate-pulse"
-                    : "text-[hsl(190_30%_50%)]"
-                )} />
+              {showStage === "battle" && !over && (
+                <Crosshair
+                  aria-hidden="true"
+                  className={cn("w-4 h-4 flex-shrink-0", canFire ? "text-[hsl(48_95%_60%)] animate-pulse" : "text-[hsl(190_30%_50%)]")}
+                />
               )}
-              <p className="text-sm font-mono tracking-wide truncate">{message}</p>
+              {/* Once the round is over the result card carries the headline; this line is still announced. */}
+              <p role="status" className={cn("text-sm font-mono tracking-wide truncate", over && "sr-only")}>
+                {showStage === "local-setup" ? `Player ${localSetupSeat} — place your fleet` : headline}
+              </p>
             </div>
-            {statusFlash && (
-              <p className="text-xs font-mono uppercase tracking-widest text-[hsl(48_95%_60%)] animate-bs-flash whitespace-nowrap">
-                {statusFlash}
+            {flash && showStage === "battle" && !over && (
+              <p key={`${last?.kind}-${last?.row}-${last?.col}`} className="text-xs font-mono uppercase tracking-widest text-[hsl(48_95%_60%)] animate-bs-flash whitespace-nowrap">
+                {flash}
               </p>
             )}
           </div>
+          <p className="mt-1 text-[10px] font-mono uppercase tracking-widest text-[hsl(190_50%_70%)]" aria-label="Score">
+            {name(1)} {scores[1]} · {name(2)} {scores[2]}
+          </p>
         </div>
       </div>
 
-      {/* Setup */}
-      {phase === "setup" && (
-        <div className="flex-1 px-3 sm:px-5 pt-3 pb-4 mx-auto w-full max-w-5xl">
-          <div className="flex items-center justify-between mb-3 gap-3">
-            <div className="flex gap-1 flex-1">
-              {progressSegments.map((done, i) => (
-                <div
-                  key={i}
-                  className={cn(
-                    "h-1 flex-1 rounded-full transition-all",
-                    done
-                      ? "bg-[hsl(180_100%_60%)] shadow-[0_0_6px_hsl(180_100%_60%)]"
-                      : i === currentShipIndex
-                      ? "bg-[hsl(48_95%_60%)]"
-                      : "bg-[hsl(190_30%_25%)]"
-                  )}
-                />
-              ))}
-            </div>
-            <span className="text-[10px] font-mono uppercase tracking-widest text-[hsl(190_50%_70%)]">
-              {currentShipIndex}/{SHIPS.length}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 mb-3">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => { setOrientation((o) => (o === "horizontal" ? "vertical" : "horizontal")); audio.playClick(); }}
-              className="gap-1.5 font-mono uppercase tracking-widest text-xs h-8"
-            >
-              <RotateCw className="w-3.5 h-3.5" />
-              {orientation === "horizontal" ? "Horiz" : "Vert"}
-              <kbd className="hidden sm:inline ml-1 text-[9px] opacity-60">R</kbd>
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={handleRandomFleet}
-              className="gap-1.5 font-mono uppercase tracking-widest text-xs h-8"
-            >
-              <Shuffle className="w-3.5 h-3.5" />
-              Random
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={placedShips.length === 0}
-              onClick={handleUndo}
-              className="gap-1.5 font-mono uppercase tracking-widest text-xs h-8"
-            >
-              <Undo2 className="w-3.5 h-3.5" />
-              Undo
-            </Button>
-            {currentShip && (
-              <div className="ml-auto text-[10px] font-mono uppercase tracking-widest text-[hsl(190_60%_75%)]">
-                {currentShip.name} · {currentShip.size}
-              </div>
+      {showStage === "online-setup" &&
+        (state.commits[mySeat as Seat] === null ? (
+          <>
+            <FleetSetup
+              title="Your fleet"
+              doneLabel="Lock in fleet"
+              busy={locking}
+              blocked={canCommit() ? null : "Online Battleship needs a secure page (https) to lock your fleet in before the first shot. Open Playdeck over https, or play Pass & Play."}
+              onDone={lockIn}
+              onClick={playClick}
+              onError={playError}
+            />
+            {lockFailed && (
+              <p role="alert" className="px-3 sm:px-5 pb-4 mx-auto w-full max-w-5xl text-sm text-[hsl(0_80%_75%)]">
+                Could not lock in the fleet. Try again.
+              </p>
             )}
+          </>
+        ) : (
+          <div className="flex-1 px-3 sm:px-5 pt-3 pb-4 mx-auto w-full max-w-md">
+            <BoardGrid grid={fleetGrid(fleet ?? [])} showShips variant="defense" label="Your fleet (locked in)" />
           </div>
+        ))}
 
-          <div className="grid lg:grid-cols-[1fr,260px] gap-4 items-start">
-            <div className="max-w-[min(560px,100%)] mx-auto w-full">
-              <BoardGrid
-                grid={activeSetupGrid}
-                showShips
-                variant="defense"
-                onCellClick={handleSetupClick}
-                onCellHover={handleSetupHover}
-                hoverPreview={hoverCells}
-                hoverInvalid={hoverInvalid}
-                label={isOnline ? "Your fleet" : `Player ${setupPlayer}'s fleet`}
-                active
-              />
-            </div>
-            <div className="hidden lg:block">
-              <div className="rounded-md border border-[hsl(190_40%_25%/0.6)] bg-[hsl(215_60%_8%/0.7)] p-3">
-                <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-[hsl(190_60%_75%)] mb-2">Fleet roster</p>
-                <div className="space-y-1.5">
-                  {SHIPS.map((s, i) => (
-                    <div
-                      key={s.name}
-                      className={cn(
-                        "flex items-center justify-between text-xs font-mono px-2 py-1.5 rounded border",
-                        i < currentShipIndex
-                          ? "bg-[hsl(180_60%_15%/0.6)] border-[hsl(180_70%_45%)] text-[hsl(180_70%_80%)]"
-                          : i === currentShipIndex
-                          ? "bg-[hsl(48_50%_15%/0.6)] border-[hsl(48_90%_55%)] text-[hsl(48_90%_80%)]"
-                          : "bg-[hsl(215_50%_10%)] border-[hsl(190_30%_25%)] text-[hsl(190_40%_60%)]"
-                      )}
-                    >
-                      <span className="uppercase tracking-wider">{s.name}</span>
-                      <span>{"▮".repeat(s.size)}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+      {showStage === "local-setup" && localSetupSeat !== null && (
+        <FleetSetup
+          key={localSetupSeat}
+          title={`Player ${localSetupSeat}'s fleet`}
+          doneLabel="Done"
+          onDone={(placed) => finishLocalSetup(localSetupSeat, placed)}
+          onClick={playClick}
+          onError={playError}
+        />
       )}
 
-      {/* Battle */}
-      {phase === "battle" && (
+      {showStage === "battle" && (
         <div className="flex-1 px-3 sm:px-5 pt-3 pb-4 mx-auto w-full max-w-6xl">
+          {over && (
+            <ResultCard
+              online={online}
+              won={winner === viewer}
+              title={headline}
+              viewerName={name(viewer)}
+              stats={shotStats(state.shots[viewer])}
+              sunk={state.sunk[viewer].length}
+              verdict={online ? verdict : null}
+              rematch={session.rematch}
+              onBack={onBack}
+              onRestart={restart}
+              onAccept={session.requestRematch}
+              onDecline={session.declineRematch}
+              onDismiss={session.dismissRematch}
+            />
+          )}
           <div className="grid lg:grid-cols-[1fr,360px] gap-3 lg:gap-5 items-start">
             <div className="space-y-3">
               <div className="mx-auto w-full max-w-[min(640px,100%)]">
                 <BoardGrid
-                  grid={attackGrid}
-                  showShips={false}
+                  grid={attackGrid(state.shots[viewer], state.sunk[viewer], opponentFleet)}
+                  showShips={opponentFleet !== null}
                   variant="attack"
-                  onCellClick={(isOnline ? isMyTurn : true) ? handleBattleClick : undefined}
-                  lastShot={lastShot}
-                  label="Enemy waters"
+                  onCellClick={canFire ? fire : undefined}
+                  lastShot={last && last.by === viewer ? [last.row, last.col] : null}
+                  label={online ? "Enemy waters" : `Player ${viewer}'s shots`}
                   crosshair
-                  active={isOnline ? isMyTurn : true}
+                  active={canFire}
                 />
               </div>
-              {/* Mobile: defense board compact below */}
               <div className="lg:hidden mx-auto w-full max-w-[min(420px,100%)] opacity-90">
                 <BoardGrid
-                  grid={defenseGrid}
+                  grid={defenseGrid(myFleet ?? [], state.shots[foe], state.sunk[foe])}
                   showShips
                   variant="defense"
+                  lastShot={last && last.by !== viewer ? [last.row, last.col] : null}
                   label="Your fleet"
                 />
               </div>
@@ -692,21 +425,95 @@ export function Battleship({
             <div className="space-y-3">
               <div className="hidden lg:block">
                 <BoardGrid
-                  grid={defenseGrid}
+                  grid={defenseGrid(myFleet ?? [], state.shots[foe], state.sunk[foe])}
                   showShips
                   variant="defense"
+                  lastShot={last && last.by !== viewer ? [last.row, last.col] : null}
                   label="Your fleet"
                 />
               </div>
               <div className="grid grid-cols-2 lg:grid-cols-1 gap-2">
-                <FleetStatus ships={showingMyShips} grid={defenseGrid} title="Your fleet" />
-                <FleetStatus ships={showingTheirShips} grid={theirGridForHealth} title="Enemy fleet" />
+                <FleetStatus rows={ownShipRows(myFleet ?? [], state.shots[foe], state.sunk[foe])} title="Your fleet" />
+                <FleetStatus rows={enemyShipRows(state.sunk[viewer])} title="Enemy fleet" />
               </div>
             </div>
           </div>
         </div>
       )}
     </div>
+  );
+}
+
+function Handoff({ seat, note, onReady }: { seat: Seat; note: string | null; onReady: () => void }) {
+  return (
+    <main className="min-h-screen flex flex-col items-center justify-center p-6 text-center">
+      <div className="w-20 h-20 rounded-full border-2 border-[hsl(180_100%_60%)] flex items-center justify-center mb-6 animate-pulse">
+        <EyeOff className="w-10 h-10 text-[hsl(180_100%_60%)]" aria-hidden="true" />
+      </div>
+      <p className="text-[10px] font-mono uppercase tracking-[0.3em] text-[hsl(190_60%_70%)] mb-2">Handoff</p>
+      <h2 className="font-mono text-2xl tracking-wider mb-2">Pass the device to Player {seat}</h2>
+      {note && <p className="font-mono text-sm text-[hsl(48_95%_70%)] mb-2">{note}</p>}
+      <p className="text-sm text-[hsl(190_40%_70%)] mb-8">Don't peek at the screen</p>
+      <Button onClick={onReady} size="lg" className="gap-2 font-mono uppercase tracking-widest">
+        <Eye className="w-5 h-5" aria-hidden="true" /> I'm ready
+      </Button>
+    </main>
+  );
+}
+
+interface ResultCardProps {
+  online: boolean;
+  won: boolean;
+  title: string;
+  viewerName: string;
+  stats: ReturnType<typeof shotStats>;
+  sunk: number;
+  verdict: Verdict | null;
+  rematch: Session["rematch"];
+  onBack: () => void;
+  onRestart: () => void;
+  onAccept: () => void;
+  onDecline: () => void;
+  onDismiss: () => void;
+}
+
+function ResultCard({ online, won, title, viewerName, stats, sunk, verdict, rematch, onBack, onRestart, onAccept, onDecline, onDismiss }: ResultCardProps) {
+  return (
+    <section aria-label="Result" className="mb-4 rounded-md border border-[hsl(190_40%_25%/0.6)] bg-[hsl(215_60%_8%/0.75)] p-4 text-center space-y-4">
+      <div
+        className={cn(
+          "mx-auto w-16 h-16 rounded-full flex items-center justify-center border-2",
+          won
+            ? "border-[hsl(48_95%_60%)] shadow-[0_0_40px_hsl(48_95%_60%/0.5)] bg-[hsl(48_50%_15%)]"
+            : "border-[hsl(0_70%_55%)] shadow-[0_0_40px_hsl(0_70%_55%/0.4)] bg-[hsl(0_40%_15%)]",
+        )}
+      >
+        <Anchor className={cn("w-8 h-8", won ? "text-[hsl(48_95%_70%)]" : "text-[hsl(0_70%_75%)]")} aria-hidden="true" />
+      </div>
+      <h2 className="font-mono text-xl tracking-wider">{title}</h2>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-xl mx-auto" aria-label={`${viewerName} stats`}>
+        <StatBox label="Shots" value={stats.shots} />
+        <StatBox label="Accuracy" value={`${stats.accuracy}%`} />
+        <StatBox label="Ships sunk" value={sunk} />
+        <StatBox label="Best streak" value={stats.longestStreak} />
+      </div>
+      {verdict !== null && (
+        <p role="status" className={cn("text-sm", verdict === "fleet_changed" || verdict === "answers_false" ? "text-[hsl(0_80%_75%)]" : "text-[hsl(190_40%_75%)]")}>
+          {VERDICT_COPY[verdict]}
+        </p>
+      )}
+      {online && <RematchBanner rematch={rematch} onAccept={onAccept} onDecline={onDecline} onDismiss={onDismiss} />}
+      <div className="flex justify-center gap-3">
+        <Button variant="outline" onClick={onBack} className="gap-2 font-mono uppercase tracking-widest">
+          <Home className="w-4 h-4" aria-hidden="true" /> Home
+        </Button>
+        {rematch === "none" && (
+          <Button onClick={onRestart} className="gap-2 font-mono uppercase tracking-widest">
+            {online ? "Ask for a rematch" : "Play Again"}
+          </Button>
+        )}
+      </div>
+    </section>
   );
 }
 
