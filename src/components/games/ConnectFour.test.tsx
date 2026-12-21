@@ -24,7 +24,7 @@ const wrap = (node: ReactNode) => render(<SettingsProvider>{node}</SettingsProvi
 const noop = () => {};
 
 /** Columns are 1 to 7, as on the labels a screen reader hears. */
-const drop = (col: number) => fireEvent.pointerDown(screen.getByLabelText(`Drop in column ${col}`));
+const drop = (col: number) => fireEvent.click(screen.getByLabelText(`Drop in column ${col}`));
 const discs = () => document.querySelectorAll(".c4-disc").length;
 const playAgain = /Play Again|Ask for a rematch/;
 

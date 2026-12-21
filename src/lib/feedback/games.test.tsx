@@ -24,9 +24,9 @@ function stubSettings(sound: boolean, haptic: boolean) {
 
 const wrap = (node: ReactNode) => render(<SettingsProvider>{node}</SettingsProvider>);
 
-/** An undrawn Dots & Boxes edge: a transparent SVG stroke with a pointer handler. */
+/** An undrawn Dots & Boxes edge hitbox. */
 const firstEdge = (container: HTMLElement) => {
-  const edge = container.querySelector('line[stroke="transparent"]');
+  const edge = container.querySelector('[data-line]');
   if (!edge) throw new Error("no undrawn edge found");
   return edge;
 };
@@ -49,7 +49,7 @@ describe("Connect Four", () => {
   it("is silent when Sound is off", () => {
     stubSettings(false, true);
     wrap(<ConnectFour onBack={() => {}} />);
-    fireEvent.pointerDown(screen.getByLabelText("Drop in column 1"));
+    fireEvent.click(screen.getByLabelText("Drop in column 1"));
     expect(audio.oscillators()).toBe(0);
     expect(audio.instances).toHaveLength(0);
   });
@@ -57,7 +57,7 @@ describe("Connect Four", () => {
   it("clacks when Sound is on", () => {
     stubSettings(true, true);
     wrap(<ConnectFour onBack={() => {}} />);
-    fireEvent.pointerDown(screen.getByLabelText("Drop in column 1"));
+    fireEvent.click(screen.getByLabelText("Drop in column 1"));
     expect(audio.oscillators()).toBeGreaterThan(0);
   });
 });
@@ -66,7 +66,7 @@ describe("Dots and Boxes", () => {
   it("is silent and still when Sound and Haptics are off", () => {
     stubSettings(false, false);
     const { container } = wrap(<DotsAndBoxes onBack={() => {}} />);
-    fireEvent.pointerDown(firstEdge(container));
+    fireEvent.click(firstEdge(container));
     expect(audio.oscillators()).toBe(0);
     expect(vib.spy).not.toHaveBeenCalled();
   });
@@ -74,7 +74,7 @@ describe("Dots and Boxes", () => {
   it("vibrates but stays silent when only Haptics is on", () => {
     stubSettings(false, true);
     const { container } = wrap(<DotsAndBoxes onBack={() => {}} />);
-    fireEvent.pointerDown(firstEdge(container));
+    fireEvent.click(firstEdge(container));
     expect(audio.oscillators()).toBe(0);
     expect(vib.spy).toHaveBeenCalledTimes(1);
   });
@@ -82,7 +82,7 @@ describe("Dots and Boxes", () => {
   it("plays a tone but does not vibrate when only Sound is on", () => {
     stubSettings(true, false);
     const { container } = wrap(<DotsAndBoxes onBack={() => {}} />);
-    fireEvent.pointerDown(firstEdge(container));
+    fireEvent.click(firstEdge(container));
     expect(audio.oscillators()).toBe(1);
     expect(vib.spy).not.toHaveBeenCalled();
   });

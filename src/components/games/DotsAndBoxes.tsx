@@ -104,11 +104,11 @@ export function DotsAndBoxes({ onBack, isOnline = false, isHost = true, sendData
   return (
     <div className="vh-fit flex flex-col" style={{ paddingTop: "env(safe-area-inset-top)" }}>
       <header className="px-3 pt-2 pb-1 flex items-center justify-between shrink-0">
-        <Button variant="ghost" size="icon" onClick={onBack} className="h-11 w-11 rounded-full text-stone-800 hover:bg-stone-900/10">
+        <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back to games" className="h-11 w-11 rounded-full text-stone-800 hover:bg-stone-900/10">
           <ArrowLeft className="w-5 h-5" />
         </Button>
         <h1 className="text-stone-900 font-bold text-xl" style={{ fontFamily: "Patrick Hand, cursive" }}>Dots &amp; Boxes</h1>
-        <Button variant="ghost" size="icon" onClick={resetGame} className="h-11 w-11 rounded-full text-stone-800 hover:bg-stone-900/10">
+        <Button variant="ghost" size="icon" onClick={resetGame} aria-label="Restart" className="h-11 w-11 rounded-full text-stone-800 hover:bg-stone-900/10">
           <RotateCcw className="w-5 h-5" />
         </Button>
       </header>
@@ -168,11 +168,16 @@ export function DotsAndBoxes({ onBack, isOnline = false, isHost = true, sendData
                       <line x1={x1} y1={y} x2={x2} y2={y} stroke="#0f172a" strokeWidth="3" strokeLinecap="round"
                         style={{ filter: "drop-shadow(0 1px 0 rgba(0,0,0,0.1))" }} />
                     ) : (
-                      <line
-                        x1={x1} y1={y} x2={x2} y2={y}
-                        stroke="transparent" strokeWidth="20" strokeLinecap="round"
+                      <rect
+                        x={x1 + 4} y={y - 12} width={x2 - x1 - 8} height={24} rx={6}
+                        data-line={`h-${r}-${c}`}
+                        role="button"
+                        tabIndex={isMyTurn && !gameOver ? 0 : -1}
+                        aria-label={`Horizontal line ${r},${c}`}
+                        fill="transparent"
                         style={{ cursor: isMyTurn && !gameOver ? "pointer" : "default" }}
-                        onPointerDown={() => draw("h", r, c)}
+                        onClick={() => draw("h", r, c)}
+                        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); draw("h", r, c); } }}
                       />
                     )}
                   </g>
@@ -191,11 +196,16 @@ export function DotsAndBoxes({ onBack, isOnline = false, isHost = true, sendData
                       <line x1={x} y1={y1} x2={x} y2={y2} stroke="#0f172a" strokeWidth="3" strokeLinecap="round"
                         style={{ filter: "drop-shadow(0 1px 0 rgba(0,0,0,0.1))" }} />
                     ) : (
-                      <line
-                        x1={x} y1={y1} x2={x} y2={y2}
-                        stroke="transparent" strokeWidth="20" strokeLinecap="round"
+                      <rect
+                        x={x - 12} y={y1 + 4} width={24} height={y2 - y1 - 8} rx={6}
+                        data-line={`v-${r}-${c}`}
+                        role="button"
+                        tabIndex={isMyTurn && !gameOver ? 0 : -1}
+                        aria-label={`Vertical line ${r},${c}`}
+                        fill="transparent"
                         style={{ cursor: isMyTurn && !gameOver ? "pointer" : "default" }}
-                        onPointerDown={() => draw("v", r, c)}
+                        onClick={() => draw("v", r, c)}
+                        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); draw("v", r, c); } }}
                       />
                     )}
                   </g>

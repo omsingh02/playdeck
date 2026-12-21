@@ -95,7 +95,7 @@ export function Minesweeper({ onBack }: MinesweeperProps) {
   return (
     <div className="vh-fit flex flex-col items-center justify-center p-3" style={{ paddingTop: "env(safe-area-inset-top)" }}>
       <div className="absolute top-2 left-2">
-        <Button variant="ghost" size="icon" onClick={onBack} className="h-11 w-11 rounded-full text-stone-800 hover:bg-stone-900/10">
+        <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back to games" className="h-11 w-11 rounded-full text-stone-800 hover:bg-stone-900/10">
           <ArrowLeft className="w-5 h-5" />
         </Button>
       </div>

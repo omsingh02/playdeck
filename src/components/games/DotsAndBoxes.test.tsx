@@ -45,14 +45,16 @@ const edgeAt = (root: ParentNode, { type, row, col }: DotsLine) => {
   const y1 = PAD + row * CELL;
   const x2 = type === "h" ? x1 + CELL : x1;
   const y2 = type === "v" ? y1 + CELL : y1;
-  const edge = root.querySelector(`line[x1="${x1}"][y1="${y1}"][x2="${x2}"][y2="${y2}"]`);
-  if (!edge) throw new Error(`no ${type} edge at ${row},${col}`);
-  return edge;
+  const drawn = root.querySelector(`line[x1="${x1}"][y1="${y1}"][x2="${x2}"][y2="${y2}"]`);
+  if (drawn) return drawn;
+  const hitbox = root.querySelector(`[data-line="${type}-${row}-${col}"]`);
+  if (!hitbox) throw new Error(`no ${type} edge at ${row},${col}`);
+  return hitbox;
 };
 const h = (row: number, col: number): DotsLine => ({ type: "h", row, col });
 const v = (row: number, col: number): DotsLine => ({ type: "v", row, col });
 
-const draw = (line: DotsLine, root: ParentNode = document) => fireEvent.pointerDown(edgeAt(root, line));
+const draw = (line: DotsLine, root: ParentNode = document) => fireEvent.click(edgeAt(root, line));
 const isDrawn = (line: DotsLine, root: ParentNode = document) => edgeAt(root, line).getAttribute("stroke") === INK;
 const drawnCount = (root: ParentNode = document) => root.querySelectorAll(`line[stroke="${INK}"]`).length;
 /** The initials written in each box a player has taken. */
